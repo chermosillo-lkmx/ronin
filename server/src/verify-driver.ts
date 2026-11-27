@@ -730,12 +730,15 @@ export async function tickOnce(
 
       const next = siguienteDe(gate.key);
       const avisarDesenlace = (state: VerifyState) => avisar(sesion.name, cycle, gate.key, state, verdictMessage(gate.key, state, cycle, next, worktree, gate.maxRetries));
-      // Un retry normal sólo se arma después de entregar el FAIL/timeout. Que el worker estuviera
-      // ocupado antes de conocerlo no demuestra que ya esté corrigiendo y no debe gastar intento.
+      // Un retry normal con un aviso DEBIDO (worker en esa etapa, entrega sin resolver) sólo se arma
+      // después de entregar el FAIL/timeout: estar ocupado antes de conocerlo no es corregir. Si no
+      // hay aviso debido (el worker ya siguió, o la entrega falló) rige el ocupado→ocioso de siempre;
+      // esperar un aviso que nunca llegará dejaría el gate debido para siempre.
       const esperaAviso = !gate.mergeGate
         && !!deps.notify
         && (gate.attempts > 0 || gate.reason === TIMEOUT_REASON)
-        && previo?.notify !== "sent";
+        && reached === gate.key
+        && previo?.notify === undefined;
       const corrida = gate.mergeGate
         ? await planMergeGate(deps, sesion, launch.repo, worktree, cycle, gate, heads, informar, avisarDesenlace)
         : esperaAviso ? null : planGate(deps, sesion, launch.repo, worktree, cycle, gate, armed.get(clave) === true || huerfana || encolado, () => armed.set(clave, true));
