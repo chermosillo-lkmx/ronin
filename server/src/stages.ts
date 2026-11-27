@@ -276,6 +276,8 @@ export interface VerifyState {
   notify?: "sent" | "failed";
   /** Cuándo se re-entregó el veredicto vigente al worker que volvió al gate (ver verify-driver). */
   notifiedAt?: number;
+  /** Prefijo que el gate imprimió en su última línea de veredicto (p. ej. `WCAG-GATE`). */
+  gate?: string;
   reason?: string;
 }
 // stage keys are slugs ([a-z0-9-]) so they're safe as a filename component.
@@ -298,6 +300,7 @@ function parseVerifyState(raw: Record<string, unknown>): VerifyState {
   if (typeof raw.running === "boolean") st.running = raw.running;
   if (raw.notify === "sent" || raw.notify === "failed") st.notify = raw.notify;
   if (typeof raw.notifiedAt === "number") st.notifiedAt = raw.notifiedAt;
+  if (typeof raw.gate === "string" && /^[A-Z0-9][A-Z0-9_-]*-GATE$/.test(raw.gate)) st.gate = raw.gate;
   if (typeof raw.reason === "string") st.reason = raw.reason;
   return st;
 }

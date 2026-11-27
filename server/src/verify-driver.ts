@@ -324,6 +324,23 @@ export function verdictMessage(stageKey: string, state: VerifyState, cycle: stri
   return `UNIT-GATE: FAIL${razon} — lee ${log} (salida del gate), ${json} y unit-gate.log en ${worktree ?? "el worktree"}/<sub-repo>/reports/ronin-gate/; arregla con tests dirigidos, commitea y vuelve a tocar el sentinela`;
 }
 
+/** Mensaje de un gate normal, construido sólo con el desenlace persistido. */
+export function normalGateMessage(stageKey: string, state: VerifyState, cycle: string, next: string | null, maxRetries: number): string {
+  const prefijo = state.gate ?? `${stageKey.toUpperCase()}-GATE`;
+  const siguiente = next ?? "la siguiente etapa";
+  const log = `${cycle}/verify-${stageKey}.log`;
+  const json = `${cycle}/verify-${stageKey}.json`;
+  if (state.reason === "sin-gate" || state.status === "sin-gate") return `${prefijo}: SIN-GATE — continúa con ${siguiente}`;
+  if (state.status === "passed") return `${prefijo}: PASS — continúa con ${siguiente}`;
+  if (state.reason === TIMEOUT_REASON) {
+    return `${prefijo}: FAIL — timeout (no gasta intento) — fallo de infraestructura, no de tu código; termina tu turno para re-correr — salida en ${log}`;
+  }
+  if (state.status === "failed" && state.attempts >= maxRetries) {
+    return `${prefijo}: FAIL — intentos agotados (${state.attempts}/${maxRetries}); pide intervención humana — salida en ${log}, veredicto en ${json}`;
+  }
+  return `${prefijo}: FAIL (intento ${state.attempts}/${maxRetries}) — lee ${log} (salida del gate), corrige, commitea y termina tu turno; Ronin vuelve a correr el gate`;
+}
+
 /** JSON con las claves ordenadas: releer de disco (`parseVerifyState`) cambia el orden. */
 function canonico(valor: unknown): string {
   if (!valor || typeof valor !== "object") return JSON.stringify(valor) ?? "undefined";
@@ -374,10 +391,28 @@ function sinMarcas(state: VerifyState): VerifyState {
   return resto;
 }
 
-/** Etapas cuyo desenlace se le avisa al worker: el gate de merge y la `pre-merge` sin gate (SIN-GATE). */
+/** Etapas cuyo desenlace se le avisa al worker. */
 function avisaAlWorker(stage: GateStage): boolean {
   const cmd = stage.verifyCmd?.trim();
-  return (stage.mergeGate === true && !!cmd) || (stage.key === PRE_MERGE_KEY && !cmd);
+  return !!cmd || (stage.key === PRE_MERGE_KEY && !cmd);
+}
+
+/** Un gate normal ya produjo un desenlace que el worker necesita conocer. */
+function desenlaceNormal(state: VerifyState): boolean {
+  if (state.running || state.queued) return false;
+  return state.status === "passed"
+    || state.status === "failed"
+    || (state.status === "pending" && (state.attempts > 0 || state.reason === TIMEOUT_REASON));
+}
+
+/** Último prefijo válido impreso por el gate en una línea de veredicto. */
+function gateDeSalida(output: string): string | undefined {
+  let gate: string | undefined;
+  for (const line of output.split(/\r?\n/)) {
+    const match = line.match(/^([A-Z0-9][A-Z0-9_-]*-GATE): (?:PASS|FAIL|SIN-GATE)\s*$/);
+    if (match) gate = match[1];
+  }
+  return gate;
 }
 
 /** ¿La corrida se cortó por timeout? `runVerify` lo dice en `timedOut` y con `[timeout]` al final. */
@@ -480,18 +515,18 @@ export async function tickOnce(
     }
   };
   /**
-   * Avisa al worker un desenlace recién escrito del gate de merge, sin esperar. Nunca lanza: una
+   * Avisa al worker un desenlace recién escrito, sin esperar. Nunca lanza: una
    * entrega que falla o revienta queda `notify: "failed"`. Sólo marca el estado si sigue siendo
    * el desenlace avisado — una entrega lenta no puede sellar uno más nuevo.
    */
-  const avisar = (session: string, cycle: string, stageKey: string, state: VerifyState, next: string | null, worktree: string, maxRetries?: number): void => {
+  const avisar = (session: string, cycle: string, stageKey: string, state: VerifyState, texto: string): void => {
     if (!deps.notify) return;
     const llave = `${cycle}:${stageKey}`;
     avisando.set(llave, (avisando.get(llave) ?? 0) + 1);
     const entrega = (async () => {
       let ok = false;
       try {
-        ok = (await deps.notify!(session, verdictMessage(stageKey, state, cycle, next, worktree, maxRetries))) === true;
+        ok = (await deps.notify!(session, texto)) === true;
       } catch (error) {
         registrar(error);
       }
@@ -536,15 +571,19 @@ export async function tickOnce(
       const stages = deps.flowFor(sesion.name, launch.repo);
       const cycle = deps.cycleFor(sesion.name);
 
-      // Entregas perdidas: un desenlace del gate de merge sin `notify`, viejo y que no se está
-      // entregando aquí. Se marca `failed` (la UI lo muestra) y no se reenvía.
+      // Entregas perdidas: un desenlace sin `notify`, viejo y que no se está entregando aquí. Se
+      // marca `failed` (la UI lo muestra) y no se reenvía. Un gate normal sólo cuenta desde la
+      // marca persistida de inicio (`notifiedAt`), nunca desde el momento de su corrida.
       if (deps.notify) {
         for (const stage of stages) {
           if (!avisaAlWorker(stage) || avisando.has(`${cycle}:${stage.key}`)) continue;
           const state = deps.readState(cycle, stage.key);
-          if (!state || state.status === "pending" || state.notify !== undefined) continue;
-          // Una re-entrega cuenta desde `notifiedAt`, no desde el `at` (viejo) del desenlace.
-          const desde = Math.max(state.at ?? -Infinity, state.notifiedAt ?? -Infinity);
+          if (!state || state.notify !== undefined) continue;
+          const normal = stage.mergeGate !== true && !!stage.verifyCmd?.trim();
+          if (normal && (!desenlaceNormal(state) || state.notifiedAt === undefined)) continue;
+          if (!normal && state.status === "pending") continue;
+          // Una re-entrega de merge cuenta desde `notifiedAt`, no desde el `at` viejo.
+          const desde = normal ? state.notifiedAt! : Math.max(state.at ?? -Infinity, state.notifiedAt ?? -Infinity);
           if (desde === -Infinity || ahora() - desde < NOTIFY_STALE_MS) continue;
           deps.writeState(cycle, stage.key, { ...state, notify: "failed" });
         }
@@ -578,13 +617,35 @@ export async function tickOnce(
         });
       };
 
+      // Gate normal resuelto: sólo se entrega cuando el worker está ocioso y sigue esperando en
+      // esa misma etapa. `notifiedAt` se persiste antes de salir a tmux para detectar reinicios a
+      // media entrega sin confundirlos con un desenlace que simplemente espera al worker.
+      if (deps.notify && !sesion.busy) {
+        for (const stage of stages) {
+          if (stage.mergeGate === true || !stage.verifyCmd?.trim() || reached !== stage.key) continue;
+          const llave = `${cycle}:${stage.key}`;
+          if (avisando.has(llave)) continue;
+          const state = deps.readState(cycle, stage.key);
+          if (!state || state.notify !== undefined || state.notifiedAt !== undefined || !desenlaceNormal(state)) continue;
+          const iniciado: VerifyState = { ...state, notifiedAt: ahora() };
+          deps.writeState(cycle, stage.key, iniciado);
+          avisar(
+            sesion.name,
+            cycle,
+            stage.key,
+            iniciado,
+            normalGateMessage(stage.key, iniciado, cycle, siguienteDe(stage.key), stage.maxRetries ?? DEFAULT_GATE_RETRIES),
+          );
+        }
+      }
+
       // SIN-GATE: `pre-merge` sin gate configurado. El worker está ahí esperando un veredicto que
       // nunca llegará: se le dice una vez que siga. El marcador `sin-gate` no es un verde.
       const preMerge = stages.find((s) => s.key === PRE_MERGE_KEY);
       if (deps.notify && preMerge && !preMerge.verifyCmd?.trim() && reached === PRE_MERGE_KEY && !sesion.busy && !deps.readState(cycle, PRE_MERGE_KEY)) {
         const marcador: VerifyState = { attempts: 0, status: "sin-gate", at: ahora() };
         deps.writeState(cycle, PRE_MERGE_KEY, marcador);
-        avisar(sesion.name, cycle, PRE_MERGE_KEY, marcador, siguienteDe(PRE_MERGE_KEY), worktree);
+        avisar(sesion.name, cycle, PRE_MERGE_KEY, marcador, verdictMessage(PRE_MERGE_KEY, marcador, cycle, siguienteDe(PRE_MERGE_KEY), worktree));
       }
 
       // Sin entorno no hay nada que probar. `running`: la instalación sigue en marcha. `failed`:
@@ -601,7 +662,7 @@ export async function tickOnce(
           deps.logError?.(new Error(`gate ${stage.key} de ${sesion.name}: ${PROVISION_FAILED_REASON}; no se corre`));
           const state: VerifyState = { status: "failed", reason: PROVISION_FAILED_REASON, attempts: previo?.attempts ?? 0, at: ahora() };
           deps.writeState(cycle, stage.key, state);
-          avisar(sesion.name, cycle, stage.key, state, siguienteDe(stage.key), worktree, stage.maxRetries ?? DEFAULT_GATE_RETRIES);
+          avisar(sesion.name, cycle, stage.key, state, verdictMessage(stage.key, state, cycle, siguienteDe(stage.key), worktree, stage.maxRetries ?? DEFAULT_GATE_RETRIES));
         });
       }
       if (provision?.status === "running" || provision?.status === "failed") continue;
@@ -646,7 +707,7 @@ export async function tickOnce(
             ? { status: "failed", reason: DIRTY_REASON, attempts: st.attempts, at: ahora(), notifiedAt: ahora() }
             : { ...resto, notifiedAt: ahora() };
           deps.writeState(cycle, s.key, vigente);
-          avisar(sesion.name, cycle, s.key, vigente, siguienteDe(s.key), worktree, s.maxRetries ?? DEFAULT_GATE_RETRIES);
+          avisar(sesion.name, cycle, s.key, vigente, verdictMessage(s.key, vigente, cycle, siguienteDe(s.key), worktree, s.maxRetries ?? DEFAULT_GATE_RETRIES));
         });
       }
       if (!gate) continue;
@@ -666,7 +727,7 @@ export async function tickOnce(
       if (encolado || huerfana) marcados.set(clave, { cycle, stageKey: gate.key });
 
       const next = siguienteDe(gate.key);
-      const avisarDesenlace = (state: VerifyState) => avisar(sesion.name, cycle, gate.key, state, next, worktree, gate.maxRetries);
+      const avisarDesenlace = (state: VerifyState) => avisar(sesion.name, cycle, gate.key, state, verdictMessage(gate.key, state, cycle, next, worktree, gate.maxRetries));
       const corrida = gate.mergeGate
         ? await planMergeGate(deps, sesion, launch.repo, worktree, cycle, gate, heads, informar, avisarDesenlace)
         : planGate(deps, sesion, launch.repo, worktree, cycle, gate, armed.get(clave) === true || huerfana || encolado, () => armed.set(clave, true));
@@ -758,6 +819,7 @@ function planGate(
     const state: VerifyState = {
       attempts: desenlace.attempts,
       status: desenlace.status,
+      ...(gateDeSalida(resultado.output) ? { gate: gateDeSalida(resultado.output) } : {}),
       ...(timeout ? { reason: TIMEOUT_REASON } : sinGate ? { reason: "sin-gate" } : {}),
     };
     deps.writeState(cycle, gate.key, state);
