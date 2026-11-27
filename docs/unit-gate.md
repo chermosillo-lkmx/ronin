@@ -33,6 +33,10 @@ timeout, FAIL corregible e intentos agotados. Antes de llamar a tmux persiste `n
 reinicio puede marcar una entrega perdida sin confundirla con un veredicto que aún espera a que el
 worker quede ocioso. `notify: "sent" | "failed"` conserva la entrega única por desenlace y un fallo
 de entrega aparece como `gate-sin-entregar` mientras el worker no haya tocado una etapa posterior.
+Tras un FAIL avisado, el reintento sigue el ritmo ocupado→ocioso: el worker corrige, commitea y
+termina su turno, y Ronin re-corre el gate y avisa el nuevo desenlace; si el worker no hace nada,
+no hay re-corrida ni re-aviso. Mientras el aviso esté debido (worker en la etapa, entrega sin
+resolver) el reintento no se arma; si el worker ya siguió o la entrega falló, rige el ritmo de siempre.
 
 | dónde | etapa con gate | notas |
 |---|---|---|
