@@ -25,6 +25,15 @@ worker sigue. Antes de mergear, `pr`/`merge` exigen `status: "passed"` **y** que
 `shas` (un FAIL también guarda `shas`); si el HEAD cambió y el diff no es sólo `e2e_dev/`, mandan
 volver a `pre-merge`. Como `verifyCmd` sólo se honra en fuentes gitignored, vive en:
 
+Los gates normales (un `verifyCmd` sin `mergeGate`) también entregan su desenlace al worker. Ronin
+lo hace en un tick posterior a la corrida y sólo si el worker está ocioso en esa misma etapa; si
+está ocupado espera, y si ya avanzó no lo interrumpe. El mensaje usa el último prefijo válido
+`<X>-GATE` que imprimió el comando —o `<ETAPA>-GATE` como respaldo— y distingue PASS, SIN-GATE,
+timeout, FAIL corregible e intentos agotados. Antes de llamar a tmux persiste `notifiedAt`; así un
+reinicio puede marcar una entrega perdida sin confundirla con un veredicto que aún espera a que el
+worker quede ocioso. `notify: "sent" | "failed"` conserva la entrega única por desenlace y un fallo
+de entrega aparece como `gate-sin-entregar` mientras el worker no haya tocado una etapa posterior.
+
 | dónde | etapa con gate | notas |
 |---|---|---|
 | `workflows.json` (catálogo): `tmux-worker-loop`, `claude-plan-codex-impl`, `hotfix-verificado` | `pre-merge` (entre `tests` y `pr`) | `tmux-worker-loop` y `hotfix-verificado` ganan una etapa `pr` explícita; `tests` ya no lleva gate |

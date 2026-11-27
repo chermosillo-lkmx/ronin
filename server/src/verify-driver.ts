@@ -49,15 +49,17 @@ import { basename } from "node:path";
  * - Una corrida por sesión: mientras un gate de la sesión corre, los demás de esa sesión esperan
  *   (mismo worktree).
  *
- * Lo único que este driver le escribe al worker: el veredicto de un gate de merge. Ronin observa
- * el flujo, no lo ejecuta — quien toca los sentinelas y avanza es el propio worker dentro de tmux —
- * pero ante el gate de merge el worker se queda OCIOSO esperando un veredicto que sólo quedaba en
- * disco: sin aviso, o sondeaba el JSON a ciegas o se quedaba parado. Por eso, y sólo para ese
- * gate, cada desenlace nuevo (PASS de corrida o de caché, árbol sucio, HEADs ilegibles, árbol que
- * cambió, FAIL) se le entrega como un prompt corto (`verdictMessage`) con `notify`:
+ * Este driver le escribe al worker el desenlace de los gates. Ronin observa el flujo, no lo ejecuta
+ * — quien toca los sentinelas y avanza es el propio worker dentro de tmux —, pero el worker termina
+ * su turno OCIOSO para que Ronin corra el gate y necesita el veredicto para poder continuar.
+ * - El gate de merge entrega cada desenlace nuevo (PASS de corrida o caché, árbol sucio, HEADs
+ *   ilegibles, árbol que cambió, FAIL) con `verdictMessage`.
+ * - Un gate normal entrega PASS/FAIL/SIN-GATE en un tick posterior a la corrida, sólo si el worker
+ *   sigue ocioso y ésa es la etapa más lejana alcanzada. El prefijo sale de la última línea
+ *   `<X>-GATE` válida de la salida y, si falta, de la clave de etapa (`normalGateMessage`).
  * - Una vez por desenlace: escribir un desenlace deja el estado sin `notify`; al resolverse la
  *   entrega se anota `sent` o `failed`. Un desenlace ya avisado no se vuelve a escribir, así que no
- *   se repite; tras re-armar (SHA nuevo) el desenlace es otro y se avisa otra vez.
+ *   se repite; tras re-armar el desenlace nuevo se avisa otra vez.
  * - Fuera del tick: la entrega puede esperar ~30 s a la TUI y nunca retiene el tick ni el cupo.
  *   Al resolverse sólo marca el estado si sigue siendo el mismo desenlace que se avisó.
  * - Una entrega fallida queda `notify: "failed"` y NO se reintenta: escribir a ciegas en un pane
@@ -66,10 +68,10 @@ import { basename } from "node:path";
  * - Va al pane CONDUCTOR (el `%N` de la ventana 0, o el `driver` del arreglo de 4 panes), nunca a
  *   `-t <sesión>`: el conductor abre ventanas para delegar etapas y el pane activo puede ser otro
  *   agente. Sin un conductor inequívoco la entrega es `failed`, no un intento a ciegas.
- * - Una entrega perdida (Ronin se reinició con ella en curso) deja un desenlace sin `notify`. Pasado
- *   `NOTIFY_STALE_MS` desde su `at`, y si no se está entregando en este proceso, se marca `failed`
- *   sin reenviar: el worker quizá ya lo recibió y un duplicado lo confundiría; el operador lo ve.
- * Los gates normales no avisan: siguen dejando su veredicto sólo por escrito.
+ * - Una entrega perdida (Ronin se reinició con ella en curso) deja un desenlace sin `notify`.
+ *   Pasado `NOTIFY_STALE_MS`, y si no se está entregando en este proceso, se marca `failed` sin
+ *   reenviar: merge cuenta desde `at`/`notifiedAt`; un gate normal, sólo desde `notifiedAt`, pues
+ *   sin esa marca puede estar esperando legítimamente a que el worker quede ocioso.
  *
  * Revisión final (reglas que cierran huecos del gate de merge):
  * - Re-arme acotado: un gate de merge resuelto sólo se re-considera mientras la etapa más lejana
@@ -111,7 +113,7 @@ export const INFRA_REASONS = [TIMEOUT_REASON, PROVISION_FAILED_REASON, CHANGED_R
 /** La etapa del gate de unitarias previo al merge; sin `verifyCmd` se avisa SIN-GATE. */
 export const PRE_MERGE_KEY = "pre-merge";
 /**
- * Plazo tras el cual un desenlace del gate de merge sin `notify` se da por entrega perdida. Una
+ * Plazo tras el cual un desenlace cuya entrega ya empezó y sigue sin `notify` se da por perdido. Una
  * entrega espera a la TUI hasta 30 s (TUI_READY_ATTEMPTS × TUI_READY_INTERVAL_MS en engine.ts),
  * más el paste (~1,2 s) y los Enter de reintento; 2 min deja margen de sobra para un tmux lento.
  */
@@ -813,13 +815,14 @@ function planGate(
     guardarLog(deps, cycle, gate.key, resultado.output);
     const timeout = porTimeout(resultado);
     const sinGate = resultado.ok && /(?:^|\n)[^\n]*-GATE: SIN-GATE\s*$/.test(resultado.output);
+    const gateName = gateDeSalida(resultado.output);
     const desenlace = timeout
       ? { attempts: gate.attempts, status: "pending" as const }
       : verifyOutcome(resultado.ok, gate.attempts, gate.maxRetries);
     const state: VerifyState = {
       attempts: desenlace.attempts,
       status: desenlace.status,
-      ...(gateDeSalida(resultado.output) ? { gate: gateDeSalida(resultado.output) } : {}),
+      ...(gateName ? { gate: gateName } : {}),
       ...(timeout ? { reason: TIMEOUT_REASON } : sinGate ? { reason: "sin-gate" } : {}),
     };
     deps.writeState(cycle, gate.key, state);

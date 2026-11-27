@@ -12,7 +12,7 @@ import type { SessionFlow, FlowStageProgress } from "./types.js";
  *  · las cumplidas               → el archivo centinela que el agente toca al cerrar cada etapa
  *  · el reloj                    → el mtime de ese centinela
  *  · la verificación fallida     → verify-<etapa>.json (P2)
- *  · el veredicto sin entregar   → verify-<etapa>.json con notify "failed" (gate de merge)
+ *  · el veredicto sin entregar   → verify-<etapa>.json con notify "failed" (cualquier gate)
  *  · el gate de merge            → en cola / corriendo / fallido (y agotado) aunque su centinela exista
  *
  * Se llama en el mismo barrido que ya arma el inventario, así que es de sólo lectura, síncrono y
