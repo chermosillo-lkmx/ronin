@@ -274,7 +274,7 @@ export interface VerifyState {
   queued?: boolean;
   running?: boolean;
   notify?: "sent" | "failed";
-  /** Cuándo se re-entregó el veredicto vigente al worker que volvió al gate (ver verify-driver). */
+  /** Cuándo empezó la entrega del veredicto al worker (inicial o re-entrega; ver verify-driver). */
   notifiedAt?: number;
   /** Prefijo que el gate imprimió en su última línea de veredicto (p. ej. `WCAG-GATE`). */
   gate?: string;

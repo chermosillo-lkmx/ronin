@@ -1737,7 +1737,7 @@ test("notify: los desenlaces sin corrida (sucio, HEADs ilegibles, árbol cambiad
   assert.equal(typeof cambiado.estado()?.at, "number");
 });
 
-test("notify: un gate normal viejo sin notify no se marca (sólo el de merge avisa)", async () => {
+test("notify: un gate normal viejo sin notifiedAt no se marca como entrega perdida", async () => {
   const escritos: VerifyState[] = [];
   const d = deps({
     cycle: "/c",

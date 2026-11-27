@@ -287,7 +287,7 @@ export interface DriverDeps {
   maxConcurrentLight?(): number;
   /**
    * Le entrega al worker de la sesión un prompt corto; false si no llegó (CLI ausente o error).
-   * Sólo lo usa el gate de merge. Sin él, el veredicto queda sólo por escrito, como antes.
+   * Lo usan los gates de merge y normales. Sin él, el veredicto queda sólo por escrito.
    */
   notify?(session: string, text: string): Promise<boolean>;
   /**
@@ -730,9 +730,15 @@ export async function tickOnce(
 
       const next = siguienteDe(gate.key);
       const avisarDesenlace = (state: VerifyState) => avisar(sesion.name, cycle, gate.key, state, verdictMessage(gate.key, state, cycle, next, worktree, gate.maxRetries));
+      // Un retry normal sólo se arma después de entregar el FAIL/timeout. Que el worker estuviera
+      // ocupado antes de conocerlo no demuestra que ya esté corrigiendo y no debe gastar intento.
+      const esperaAviso = !gate.mergeGate
+        && !!deps.notify
+        && (gate.attempts > 0 || gate.reason === TIMEOUT_REASON)
+        && previo?.notify !== "sent";
       const corrida = gate.mergeGate
         ? await planMergeGate(deps, sesion, launch.repo, worktree, cycle, gate, heads, informar, avisarDesenlace)
-        : planGate(deps, sesion, launch.repo, worktree, cycle, gate, armed.get(clave) === true || huerfana || encolado, () => armed.set(clave, true));
+        : esperaAviso ? null : planGate(deps, sesion, launch.repo, worktree, cycle, gate, armed.get(clave) === true || huerfana || encolado, () => armed.set(clave, true));
       if (!corrida) continue;
 
       vigentes.add(clave);
