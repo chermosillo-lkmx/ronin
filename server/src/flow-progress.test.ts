@@ -194,11 +194,17 @@ test("readCycleRecord: un ciclo inexistente no se anuncia como sin registrar", (
   assert.equal(rec.unrecorded, false);
 });
 
-test("readFlowProgress: gate-sin-entregar en la etapa cuyo veredicto no se le pudo entregar al worker", () => {
-  const dir = cicloTemporal();
+test("T13 readFlowProgress: gate normal sin entregar pide atención en su etapa", () => {
+  const dir = mkdtempSync(join(tmpdir(), "flow-progress-normal-gate-"));
   try {
-    // El gate es de `tests` y el worker ya tocó su centinela: la etapa sale `done`, pero el aviso
-    // fallido tiene que verse igual.
+    writeFileSync(join(dir, "flow.json"), JSON.stringify({
+      ...FLUJO,
+      stages: FLUJO.stages.map((stage) => stage.key === "tests"
+        ? { ...stage, verifyCmd: "tests-gate", maxRetries: 2 }
+        : stage),
+    }));
+    // Es un gate normal (sin mergeGate) y el worker ya tocó su centinela: la etapa sale `done`,
+    // pero el aviso fallido tiene que verse igual.
     centinela(dir, "planning", 1_700_000_000_000);
     centinela(dir, "implementing", 1_700_000_100_000);
     centinela(dir, "tests", 1_700_000_200_000);
