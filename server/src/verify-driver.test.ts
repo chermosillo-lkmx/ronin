@@ -1611,6 +1611,40 @@ test("T10 notify: FAIL normal avisado se re-arma sólo tras ocupado y vuelve a a
   ]);
 });
 
+test("notify: un FAIL normal que termina con el worker ocupado no se arma antes de avisarse", async () => {
+  const primera = diferido<ResultadoNormal>();
+  const resultados: Array<Promise<ResultadoNormal>> = [
+    primera.promise,
+    Promise.resolve({ ok: true, code: 0, output: "WCAG-GATE: PASS\n" }),
+  ];
+  const a = avisosNormales({ run: () => resultados.shift()! });
+
+  await tickOnce(a.d, a.armed, a.slots);
+  a.setBusy(true);
+  primera.resolve({ ok: false, code: 1, output: "WCAG-GATE: FAIL\n" });
+  await Promise.all([...a.slots.inFlight.values()]);
+
+  await a.tick(); // ocupado antes de recibir el FAIL: todavía no es trabajo correctivo
+  assert.equal(a.armed.get("cowork-x:wcag"), undefined);
+  assert.deepEqual(a.mensajes, []);
+
+  a.setBusy(false);
+  await a.tick(); // este ciclo sólo entrega el FAIL
+  assert.equal(a.corridas(), 1);
+  assert.deepEqual(a.mensajes, [
+    "WCAG-GATE: FAIL (intento 1/2) — lee /ciclo/verify-wcag.log (salida del gate), corrige, commitea y termina tu turno; Ronin vuelve a correr el gate",
+  ]);
+  await a.tick(); // seguir ocioso no re-corre
+  assert.equal(a.corridas(), 1);
+
+  a.setBusy(true);
+  await a.tick(); // ahora sí: ocupado después del aviso arma el reintento
+  assert.equal(a.armed.get("cowork-x:wcag"), true);
+  a.setBusy(false);
+  await a.tick();
+  assert.equal(a.corridas(), 2);
+});
+
 test("T11 notify: stale normal cuenta desde notifiedAt y nunca desde at", async () => {
   const perdido = avisosNormales({
     busy: true,
