@@ -1645,6 +1645,27 @@ test("notify: un FAIL normal que termina con el worker ocupado no se arma antes 
   assert.equal(a.corridas(), 2);
 });
 
+test("notify: un FAIL normal con el worker ya en otra etapa se sigue re-corriendo por ocupado→ocioso (sin aviso)", async () => {
+  // El aviso no se manda porque el worker ya siguió; esperar ese aviso dejaría el gate debido para siempre.
+  const a = avisosNormales({ reached: "pre-merge", estado: { attempts: 1, status: "pending", gate: "WCAG-GATE" } });
+  a.setBusy(true);
+  await a.tick();
+  a.setBusy(false);
+  await a.tick();
+  assert.equal(a.corridas(), 1);
+  // pre-merge sin verifyCmd recibe su SIN-GATE (regla aparte); el gate wcag no interrumpe.
+  assert.deepEqual(a.mensajes.filter((m) => m.startsWith("WCAG-GATE")), []);
+});
+
+test("notify: un FAIL normal cuya entrega falló se sigue re-corriendo por ocupado→ocioso", async () => {
+  const a = avisosNormales({ estado: { attempts: 1, status: "pending", gate: "WCAG-GATE", notifiedAt: 900, notify: "failed" } });
+  a.setBusy(true);
+  await a.tick();
+  a.setBusy(false);
+  await a.tick();
+  assert.equal(a.corridas(), 1);
+});
+
 test("T11 notify: stale normal cuenta desde notifiedAt y nunca desde at", async () => {
   const perdido = avisosNormales({
     busy: true,
