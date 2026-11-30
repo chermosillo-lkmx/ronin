@@ -59,6 +59,7 @@ function memoryStore(now = 10_000) {
     },
     listMeasurements: (repo: string) => [...measurements.values()].filter((item) => item.repo === repo),
     confirmOperationalMeasurement: (repo: string, sha: string) => { operational.set(repo, sha); },
+    writeError: (value: MainHealthError, repo: string) => { errors.set(key(repo, value.sha), value); },
   };
 }
 
@@ -101,6 +102,83 @@ function baseDeps(repos: string[], store = memoryStore()) {
     logError: (_error: unknown) => undefined,
   };
 }
+
+test("resolveMainHealthScript conserva la ruta fuente fuera de asar", () => {
+  const resolve = (watcherModule as Record<string, unknown>).resolveMainHealthScript;
+
+  assert.equal(typeof resolve, "function");
+  assert.equal(
+    (resolve as (moduleUrl: string | URL, env?: NodeJS.ProcessEnv) => string)(
+      "file:///workspace/server/dist/main-health/watcher.js",
+      {},
+    ),
+    "/workspace/scripts/main-health.sh",
+  );
+});
+
+test("resolveMainHealthScript redirige app.asar a app.asar.unpacked", () => {
+  const resolve = (watcherModule as Record<string, unknown>).resolveMainHealthScript;
+
+  assert.equal(typeof resolve, "function");
+  assert.equal(
+    (resolve as (moduleUrl: string | URL, env?: NodeJS.ProcessEnv) => string)(
+      "file:///X/Ronin.app/Contents/Resources/app.asar/server/dist/main-health/watcher.js",
+      {},
+    ),
+    "/X/Ronin.app/Contents/Resources/app.asar.unpacked/scripts/main-health.sh",
+  );
+});
+
+test("resolveMainHealthScript da prioridad a MAIN_HEALTH_SCRIPT no vacío", () => {
+  const resolve = (watcherModule as Record<string, unknown>).resolveMainHealthScript;
+
+  assert.equal(typeof resolve, "function");
+  assert.equal(
+    (resolve as (moduleUrl: string | URL, env?: NodeJS.ProcessEnv) => string)(
+      "file:///X/Ronin.app/Contents/Resources/app.asar/server/dist/main-health/watcher.js",
+      { MAIN_HEALTH_SCRIPT: "  /opt/ronin/main-health-custom.sh  " },
+    ),
+    "/opt/ronin/main-health-custom.sh",
+  );
+});
+
+test("rechazo de measure persiste error, no evalúa y suprime el reintento por una hora", async () => {
+  const store = memoryStore();
+  const deps = baseDeps(["repo"], store);
+  let evaluations = 0;
+  let fixers = 0;
+  deps.measure = async () => { throw new Error("spawn ENOTDIR"); };
+  deps.attribute = async ({ red }) => {
+    evaluations += 1;
+    return attribution(red);
+  };
+  deps.incidents = {
+    ...noopIncidents(),
+    ensureFixer: async () => {
+      fixers += 1;
+      return { status: "disabled" as const, session: null };
+    },
+  };
+  const watcher = createMainHealthWatcher(deps);
+
+  assert.equal((await watcher.ensureMeasured("repo", SHA_A)).status, "queued");
+  await watcher.idle();
+
+  assert.deepEqual(store.errors.get(`repo@${SHA_A}`), {
+    sha: SHA_A,
+    reason: "no pude medir main-health: spawn ENOTDIR",
+    at: 10_000,
+    log_tail: "",
+  });
+  assert.equal(evaluations, 0);
+  assert.equal(fixers, 0);
+  assert.deepEqual(await watcher.ensureMeasured("repo", SHA_A), {
+    status: "suppressed",
+    reason: "recent-error",
+    repo: "repo",
+    sha: SHA_A,
+  });
+});
 
 test("tick encola sólo SHA nuevo; caché y error reciente lo suprimen", async () => {
   const store = memoryStore();
