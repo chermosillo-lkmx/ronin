@@ -11,7 +11,18 @@ import type { MainHealthSettings } from "../settings.js";
 const CANONICAL_SHA = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
 const SAFE_REPO = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const VETOED_REPO = "ant-liebre-app";
-const DEFAULT_SCRIPT = fileURLToPath(new URL("../../../scripts/main-health.sh", import.meta.url));
+
+export function resolveMainHealthScript(
+  moduleUrl: string | URL = import.meta.url,
+  env = process.env,
+): string {
+  const configured = env.MAIN_HEALTH_SCRIPT?.trim();
+  if (configured) return configured;
+  const script = fileURLToPath(new URL("../../../scripts/main-health.sh", moduleUrl));
+  return script.replace(/([\\/])app\.asar(?=[\\/])/u, "$1app.asar.unpacked");
+}
+
+const DEFAULT_SCRIPT = resolveMainHealthScript();
 
 export interface MainHealthGitPort {
   lsRemoteMain(repoDir: string): Promise<string | null>;
@@ -73,7 +84,7 @@ export interface MainHealthTimers {
 }
 
 type WatcherStore = Pick<MainHealthStore,
-  "readMeasurement" | "readError" | "listMeasurements" | "confirmOperationalMeasurement"
+  "readMeasurement" | "readError" | "listMeasurements" | "confirmOperationalMeasurement" | "writeError"
 >;
 
 export interface MainHealthWatcherDeps {
@@ -574,6 +585,8 @@ export function createMainHealthWatcher(deps: MainHealthWatcherDeps): MainHealth
 
   async function runJob(job: MeasurementJob): Promise<void> {
     if (stopping || job.generation !== lifecycleGeneration) return;
+    let measurementFailed = false;
+    let measurementFailure: unknown;
     if (job.measure) {
       const config = deps.gateConfig(job.repo);
       const active = { generation: job.generation, controller: new AbortController() };
@@ -588,14 +601,33 @@ export function createMainHealthWatcher(deps: MainHealthWatcherDeps): MainHealth
           signal: active.controller.signal,
         });
       } catch (error) {
+        measurementFailed = true;
+        measurementFailure = error;
         log(error);
       } finally {
         if (activeMeasurement === active) activeMeasurement = null;
       }
     }
     if (stopping || job.generation !== lifecycleGeneration) return;
-    const result = deps.store.readMeasurement(job.repo, job.sha);
-    if (!result || !isMainHealthMeasurement(result) || result.repo !== job.repo || result.sha !== job.sha) {
+    const stored = deps.store.readMeasurement(job.repo, job.sha);
+    const result = stored
+      && isMainHealthMeasurement(stored)
+      && stored.repo === job.repo
+      && stored.sha === job.sha
+      ? stored
+      : null;
+    if (measurementFailed && !result && !deps.store.readError(job.repo, job.sha)) {
+      const message = measurementFailure instanceof Error
+        ? measurementFailure.message
+        : String(measurementFailure);
+      deps.store.writeError({
+        sha: job.sha,
+        reason: `no pude medir main-health: ${message}`,
+        at: now(),
+        log_tail: "",
+      }, job.repo);
+    }
+    if (!result) {
       job.terminalBaseline = true;
       return;
     }
