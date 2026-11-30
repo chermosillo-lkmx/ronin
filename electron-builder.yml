@@ -8,6 +8,7 @@ files:
   - desktop/dist/**/*
   - web/dist/**/*
   - server/dist/**/*
+  - scripts/**/*
   - server/data/actions.json
   - server/data/clickup-seed.json
   - server/data/jira-seed.json
@@ -18,6 +19,7 @@ files:
 asar: true
 asarUnpack:
   - node_modules/node-pty/**/*
+  - scripts/**/*
 npmRebuild: true
 mac:
   category: public.app-category.developer-tools
