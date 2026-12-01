@@ -116,7 +116,10 @@ export function GatesScreen({ initial }: { initial?: GatesSnapshot }) {
                 <td>{gate.stage}</td>
                 <td><span className={`ron-gates-lane ${gate.lane}`}>{laneLabel(gate.lane)}</span></td>
                 <td>{`${new Date(gate.queuedAt).toLocaleTimeString()} · ${formatElapsed(now - gate.queuedAt)}`}</td>
-                <td><button className="n-btn n-btn-danger" onClick={() => setConfirmation({ action: "cancel", gate })}>Cancelar</button></td>
+                <td><div className="ron-gates-actions">
+                  <button className="n-btn n-btn-danger" onClick={() => setConfirmation({ action: "cancel", gate })}>Cancelar</button>
+                  <button className="n-btn n-btn-secondary" onClick={() => setConfirmation({ action: "pass", gate })}>Pasar</button>
+                </div></td>
               </tr>)}
             </tbody>
           </table>
