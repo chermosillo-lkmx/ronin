@@ -44,6 +44,24 @@ export function verifyRunDecision(busy: boolean, attempts: number, armed: boolea
 const truncateOutput = (s: string): string => (s.length > 8000 ? s.slice(0, 8000) + "\n…(truncado)" : s);
 export const DEFAULT_KILL_GRACE_MS = 60_000;
 
+/** Termina un grupo de procesos y lo remata tras la gracia si todavía existe. */
+export function killProcessGroup(pid: number, graceMs = DEFAULT_KILL_GRACE_MS): void {
+  try {
+    process.kill(-pid, "SIGTERM");
+  } catch {
+    /* el grupo ya terminó */
+  }
+  const killTimer = setTimeout(() => {
+    try {
+      process.kill(-pid, 0);
+      process.kill(-pid, "SIGKILL");
+    } catch {
+      /* el grupo terminó durante la gracia */
+    }
+  }, graceMs);
+  killTimer.unref?.();
+}
+
 /** `env` se mezcla SOBRE `process.env` (no lo reemplaza): el comando conserva PATH y compañía. */
 export function runVerify(
   cmd: string,
@@ -94,22 +112,7 @@ export function runVerify(
 
     timeoutTimer = setTimeout(() => {
       timedOut = true;
-      try {
-        if (child.pid) process.kill(-child.pid, "SIGTERM");
-      } catch {
-        /* already gone */
-      }
-      const killTimer = setTimeout(() => {
-        try {
-          if (child.pid) {
-            process.kill(-child.pid, 0);
-            process.kill(-child.pid, "SIGKILL");
-          }
-        } catch {
-          /* el grupo ya terminó durante la gracia */
-        }
-      }, killGraceMs);
-      killTimer.unref?.();
+      if (child.pid) killProcessGroup(child.pid, killGraceMs);
     }, timeoutMs);
 
     // Cap accumulation (not just the final truncate) so a chatty command before a 120s timeout
