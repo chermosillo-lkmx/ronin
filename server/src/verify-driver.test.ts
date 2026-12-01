@@ -949,6 +949,221 @@ function flota(over: Partial<DriverDeps> & { sesiones: string[] }) {
   };
 }
 
+test("panel: una corrida en vuelo expone sus datos y pid, y desaparece al terminar", async () => {
+  const resultado = diferido<Resultado>();
+  const f = flota({
+    sesiones: ["s1"],
+    run: (_cmd, _cwd, opts) => {
+      opts.onSpawn?.(4321);
+      return resultado.promise;
+    },
+  });
+
+  await f.tick();
+  const corrida = (f.slots as any).runs?.get("s1:tests");
+  assert.equal(typeof corrida?.startedAt, "number");
+  assert.deepEqual({ ...corrida, startedAt: 0 }, {
+    session: "s1",
+    stageKey: "tests",
+    cycle: "s1",
+    cmd: "correr-pruebas",
+    lane: "heavy",
+    mergeGate: false,
+    attempts: 0,
+    maxRetries: 2,
+    startedAt: 0,
+    pid: 4321,
+  });
+
+  resultado.resolve({ ok: true, code: 0, output: "verde" });
+  await f.slots.inFlight.get("s1:tests");
+  assert.equal((f.slots as any).runs?.has("s1:tests"), false);
+});
+
+test("panel: queuedAt se escribe al entrar a la cola y se conserva en ticks siguientes", async () => {
+  let ahora = 100;
+  const f = flota({ sesiones: ["s1", "s2", "s3"], now: () => ahora });
+  await f.tick();
+  assert.equal((f.estado("s3") as any)?.queuedAt, 100);
+
+  ahora = 200;
+  const escrituras = f.escrituras.length;
+  await f.tick();
+  assert.equal((f.estado("s3") as any)?.queuedAt, 100);
+  assert.equal(f.escrituras.length, escrituras);
+});
+
+test("panel: una cola heredada sin queuedAt recibe fecha al verla el driver", async () => {
+  const f = flota({ sesiones: ["s1", "s2", "s3"], now: () => 250 });
+  f.estados.set("s3:tests", { attempts: 0, status: "pending", queued: true });
+  await f.tick();
+  assert.equal(f.estado("s3")?.queuedAt, 250);
+});
+
+test("panel: un override durante cacheHit impide que el tick lance una foto obsoleta", async () => {
+  const cache = diferido<boolean>();
+  const entered = diferido<void>();
+  const f = flota({
+    sesiones: ["m1"],
+    flowFor: () => MERGE,
+    detect: () => "pre-merge",
+    heads: async () => limpio(SHA_A),
+    cacheHit: async () => { entered.resolve(); return cache.promise; },
+  });
+  const ticking = f.tick();
+  await entered.promise;
+  const override: VerifyState = { attempts: 0, status: "passed", reason: "override manual", at: 50, override: { by: "Ana", at: 50 }, shas: { api: SHA_A } };
+  f.estados.set("m1:pre-merge", override);
+  cache.resolve(false);
+  await ticking;
+  assert.deepEqual(f.lanzadas, []);
+  assert.deepEqual(f.estado("m1", "pre-merge"), override);
+});
+
+test("panel: un override durante cacheHit positivo tampoco se pisa con el PASS de caché", async () => {
+  const cache = diferido<boolean>();
+  const entered = diferido<void>();
+  const f = flota({
+    sesiones: ["m1"],
+    flowFor: () => MERGE,
+    detect: () => "pre-merge",
+    heads: async () => limpio(SHA_A),
+    cacheHit: async () => { entered.resolve(); return cache.promise; },
+  });
+  const ticking = f.tick();
+  await entered.promise;
+  const override: VerifyState = { attempts: 0, status: "passed", reason: "override manual", at: 50, override: { by: "Ana", at: 50 }, shas: { api: SHA_A } };
+  f.estados.set("m1:pre-merge", override);
+  cache.resolve(true);
+  await ticking;
+  assert.deepEqual(f.lanzadas, []);
+  assert.deepEqual(f.estado("m1", "pre-merge"), override);
+});
+
+test("panel: si un override precede a onSpawn, mata sólo el pid que onSpawn entregue", async () => {
+  const result = diferido<Resultado>();
+  const killed: number[] = [];
+  let spawn: ((pid: number) => void) | undefined;
+  const f = flota({
+    sesiones: ["s1"],
+    run: (_cmd, _cwd, opts) => { spawn = opts.onSpawn; return result.promise; },
+    killProcessGroup: (pid: number) => void killed.push(pid),
+  } as Parameters<typeof flota>[0]);
+  await f.tick();
+  const run = f.slots.runs!.get("s1:tests")!;
+  run.stop = "override";
+  spawn?.(777);
+  assert.deepEqual(killed, [777]);
+  result.resolve({ ok: false, code: 143, output: "terminado" });
+  await f.slots.inFlight.get("s1:tests");
+});
+
+test("panel: un callback de métricas que falla no impide matar un spawn tardío", async () => {
+  const result = diferido<Resultado>();
+  const killed: number[] = [];
+  let spawn: ((pid: number) => void) | undefined;
+  const f = flota({
+    sesiones: ["s1"],
+    run: (_cmd, _cwd, opts) => { spawn = opts.onSpawn; return result.promise; },
+    onGateSpawn: () => { throw new Error("métricas caídas"); },
+    killProcessGroup: (pid: number) => void killed.push(pid),
+  } as Parameters<typeof flota>[0]);
+  await f.tick();
+  f.slots.runs!.get("s1:tests")!.stop = "override";
+  spawn?.(778);
+  assert.deepEqual(killed, [778]);
+  result.resolve({ ok: false, code: 143, output: "terminado" });
+  await f.slots.inFlight.get("s1:tests");
+});
+
+test("panel: cancelar una corrida normal no gasta intento y avisa al worker", async () => {
+  const resultado = diferido<Resultado>();
+  const avisos: string[] = [];
+  const f = flota({
+    sesiones: ["s1"],
+    run: () => resultado.promise,
+    notify: async (_session, text) => { avisos.push(text); return true; },
+  });
+  await f.tick();
+  (f.slots as any).runs.get("s1:tests").stop = "cancel";
+  resultado.resolve({ ok: true, code: 0, output: "verde que ya no cuenta" });
+  await f.slots.inFlight.get("s1:tests");
+
+  assert.deepEqual(f.estado("s1"), {
+    attempts: 0,
+    status: "pending",
+    reason: "cancelado por el usuario",
+  });
+  await f.tick();
+  await Promise.all([...(f.slots.entregas ?? [])]);
+  assert.deepEqual(avisos, [
+    "TESTS-GATE: FAIL — cancelado por el usuario (no gasta intento) — fallo de infraestructura, no de tu código; termina tu turno para re-correr — salida en s1/verify-tests.log",
+  ]);
+});
+
+test("panel: cancelar una corrida de merge queda failed sin shas, no gasta intento y avisa", async () => {
+  const resultado = diferido<Resultado>();
+  const avisos: string[] = [];
+  const f = flota({
+    sesiones: ["m1"],
+    flowFor: () => MERGE,
+    detect: () => "pre-merge",
+    heads: async () => limpio(SHA_A),
+    run: () => resultado.promise,
+    notify: async (_session, text) => { avisos.push(text); return true; },
+  });
+  await f.tick();
+  (f.slots as any).runs.get("m1:pre-merge").stop = "cancel";
+  resultado.resolve({ ok: true, code: 0, output: "verde que ya no cuenta" });
+  await f.slots.inFlight.get("m1:pre-merge");
+  await Promise.all([...(f.slots.entregas ?? [])]);
+
+  assert.deepEqual(sinAt(f.estado("m1", "pre-merge")), {
+    attempts: 0,
+    status: "failed",
+    reason: "cancelado por el usuario",
+    notify: "sent",
+  });
+  assert.equal((f.estado("m1", "pre-merge") as any)?.shas, undefined);
+  assert.match(avisos[0] ?? "", /cancelado por el usuario \(no gasta intento\)/);
+});
+
+test("panel: una corrida marcada override no pisa el passed escrito por el operador", async () => {
+  const resultado = diferido<Resultado>();
+  const f = flota({ sesiones: ["s1"], run: () => resultado.promise });
+  await f.tick();
+  const override = {
+    attempts: 0,
+    status: "passed" as const,
+    reason: "override manual",
+    at: 50,
+    override: { by: "Ana", at: 50 },
+  };
+  f.estados.set("s1:tests", override as VerifyState);
+  (f.slots as any).runs.get("s1:tests").stop = "override";
+  resultado.resolve({ ok: false, code: 1, output: "rojo tardío" });
+  await f.slots.inFlight.get("s1:tests");
+  assert.deepEqual(f.estado("s1"), override);
+});
+
+test("panel: mensajes de override distinguen gate normal y pre-merge", () => {
+  assert.equal(typeof (verifyDriver as any).avisarAlWorker, "function");
+  const state = {
+    attempts: 0,
+    status: "passed",
+    reason: "override manual",
+    override: { by: "Ana", at: 10 },
+  } as VerifyState;
+  assert.equal(
+    (verifyDriver as any).normalGateMessage("tests", state, "/ciclo", "curl", 2),
+    "TESTS-GATE: PASS (override manual) — continúa con curl",
+  );
+  assert.equal(
+    verdictMessage("pre-merge", state, "/ciclo", "pr"),
+    "UNIT-GATE: PASS (override manual por Ana) — continúa con pr",
+  );
+});
+
 test("carril: un gate ligero arranca aunque el carril pesado esté lleno", async () => {
   const pesado: GateStage[] = [{ key: "tests", label: "Unit", verifyCmd: "./scripts/unit-gate.sh" }];
   const ligero: GateStage[] = [{ key: "tests", label: "i18n", verifyCmd: "./scripts/i18n-gate.sh" }];
@@ -987,7 +1202,7 @@ test("concurrencia: con max 2 y 3 sesiones listas, corren 2 y la tercera queda q
   assert.deepEqual([...f.slots.inFlight.keys()], ["s1:tests", "s2:tests"]);
   assert.deepEqual(f.estado("s1"), { attempts: 0, status: "pending", running: true, queued: false });
   assert.deepEqual(f.estado("s2"), { attempts: 0, status: "pending", running: true, queued: false });
-  assert.deepEqual(f.estado("s3"), { attempts: 0, status: "pending", queued: true });
+  assert.deepEqual({ ...f.estado("s3"), queuedAt: 0 }, { attempts: 0, status: "pending", queued: true, queuedAt: 0 });
   assert.deepEqual(f.informes, []);
 
   // Otro tick con los cupos llenos: nada nuevo corre y la cola no se reescribe.
@@ -1075,7 +1290,7 @@ test("concurrencia: una corrida huérfana (running sin proceso) se vuelve a enco
   assert.deepEqual(f.lanzadas, ["s1"]);
   assert.deepEqual(f.estado("s1"), { attempts: 1, status: "pending", running: true, queued: false });
   // Sin cupo, la otra huérfana queda en la cola (no "corriendo" sin proceso).
-  assert.deepEqual(f.estado("s2"), { attempts: 1, status: "pending", queued: true });
+  assert.deepEqual({ ...f.estado("s2"), queuedAt: 0 }, { attempts: 1, status: "pending", queued: true, queuedAt: 0 });
 
   await f.terminar("s1", false);
   assert.deepEqual(f.estado("s1"), { attempts: 2, status: "failed" }); // un solo intento gastado
@@ -1164,6 +1379,26 @@ test("startVerifyDriver: el cupo se lee en cada tick (maxConcurrent sin reinicia
   }
 });
 
+test("startVerifyDriver: expone el panel ligado a los slots vivos", () => {
+  mock.timers.enable({ apis: ["setInterval"] });
+  try {
+    const f = flota({ sesiones: [] });
+    const handle = startVerifyDriver(f.d, 1000) as ReturnType<typeof startVerifyDriver> & { panel?: { snapshot(): unknown } };
+    assert.equal(typeof handle.panel?.snapshot, "function");
+    assert.deepEqual(handle.panel?.snapshot(), {
+      running: [],
+      queue: [],
+      slots: {
+        heavy: { max: 2, used: 0, free: 2 },
+        light: { max: 4, used: 0, free: 4 },
+      },
+    });
+    handle.stop();
+  } finally {
+    mock.timers.reset();
+  }
+});
+
 test("concurrencia: un gate de merge passed que sale de la cola sin correr queda como estaba", async () => {
   let ocupado = false;
   const f = flota({
@@ -1177,7 +1412,7 @@ test("concurrencia: un gate de merge passed que sale de la cola sin correr queda
   f.estados.set("m1:pre-merge", passedA);
   f.slots.max = 1;
   await f.tick();
-  assert.deepEqual(f.estado("m1", "pre-merge"), { ...passedA, queued: true });
+  assert.deepEqual({ ...f.estado("m1", "pre-merge"), queuedAt: 0 }, { ...passedA, queued: true, queuedAt: 0 });
   ocupado = true;
   await f.tick();
   assert.deepEqual(f.estado("m1", "pre-merge"), passedA);

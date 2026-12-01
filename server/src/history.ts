@@ -3,7 +3,7 @@ import { dataPath } from "./data-dir.js";
 
 const FILE = dataPath("history.jsonl");
 
-export type EventType = "launch" | "close" | "adopt" | "reply";
+export type EventType = "launch" | "close" | "adopt" | "reply" | "gate-cancel" | "gate-pass";
 
 export interface HistoryEvent {
   ts: number; // ms epoch

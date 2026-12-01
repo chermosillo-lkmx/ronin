@@ -1,5 +1,5 @@
 import type { PerfBucket, PerfReport } from "./components/perf/model";
-import type { TelegramRepoRow, TelegramStatus } from "./types";
+import type { GatesSnapshot, TelegramRepoRow, TelegramStatus } from "./types";
 import type { SkillDistillState, SkillLearningView, SkillProposalAction, SkillProposalDetail, SkillProposalSummary, SkillResolution } from "./types";
 import type { DistillState, EngineChoice, KnowledgeBaseGeneration, KnowledgeBaseInfo, MemoryAction, MemoryKind, RepoMemoryView, TestCasesFile, TestMatrixRow, TestRepoConfig, TestRun, TestSelection, TestStartResult, TestSuite, PreflightCheck, PromptTemplate, RepoOverrideConfig, ReportMeta, ReposConfig, SessionCleanupReport, SessionPresentation, SkillDocument, SkillRef, SkillSummary, TmuxInventoryResult, TmuxSessionInfo, ProposalStatus, TrustedRoots, WorkflowAnalysis, WorkflowCatalog, WorkflowCatalogItem, WorkflowConfig, WorkflowProposal } from "./types";
 
@@ -21,6 +21,33 @@ export async function getHealth(): Promise<{ verifyGate: boolean } | null> {
   if (!response?.ok) return null;
   const body = await response.json().catch(() => null);
   return typeof body?.verifyGate === "boolean" ? { verifyGate: body.verifyGate } : null;
+}
+
+async function gatesResult<T>(response: Response | Promise<Response>, fallback: string): Promise<T> {
+  const resolved = await response;
+  if (resolved.ok) return resolved.json();
+  const error = await resolved.json().catch(() => ({}));
+  throw new Error(error.error || fallback);
+}
+
+export async function getGates(): Promise<GatesSnapshot> {
+  return gatesResult(fetch("/api/gates"), "no se pudo leer el panel de gates");
+}
+
+async function actOnGate(action: "cancel" | "pass", session: string, stage: string): Promise<void> {
+  await gatesResult(fetch(`/api/gates/${encodeURIComponent(session)}/${encodeURIComponent(stage)}/${action}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ confirm: true }),
+  }), `no se pudo ${action === "cancel" ? "cancelar" : "pasar"} el gate`);
+}
+
+export function cancelGate(session: string, stage: string): Promise<void> {
+  return actOnGate("cancel", session, stage);
+}
+
+export function passGate(session: string, stage: string): Promise<void> {
+  return actOnGate("pass", session, stage);
 }
 
 export interface MainHealthOwner {

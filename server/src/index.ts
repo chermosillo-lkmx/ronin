@@ -41,6 +41,8 @@ import { decorateSkillSummaries, defaultLearnedSkillStore, LearnedSkillError, ty
 import { defaultMemoryStore, MemoryError, memoryView, type MemoryStore, type RepoMemory } from "./memory.js";
 import { gateConfigFrom, realVerifyDriverDeps } from "./verify-driver-deps.js";
 import { startVerifyDriver, type DriverDeps } from "./verify-driver.js";
+import { createGatesRouter } from "./gate-routes.js";
+import type { GatePanel } from "./gate-panel.js";
 import { startTtyd } from "./ttyd.js";
 import { getWorkflow, saveWorkflow, validateStages, WorkflowValidationError, type WorkflowConfig } from "./workflow.js";
 import { createWorkflowCatalogItem, deleteWorkflowCatalogItem, importWorkflowCatalogItem, loadWorkflowCatalog, updateWorkflowCatalogItem } from "./workflow-catalog.js";
@@ -465,6 +467,8 @@ const mainHealth = options.mainHealth ?? createMainHealth(app, {
 });
 app.locals.mainHealthWatcher = mainHealth.watcher;
 app.use("/api/main-health", mainHealth.router);
+app.locals.gatePanel = null;
+app.use("/api/gates", createGatesRouter({ panel: () => app.locals.gatePanel as GatePanel | null }));
 const mcpMemory = options.mcpMemory ?? createMemoryPort(memoryApi.store());
 const mcpSkills = options.mcpSkills ?? createSkillPort(skillsApi.store());
 app.post("/mcp", async (req, res) => {
@@ -1450,7 +1454,11 @@ async function startDefaultBackground(app: express.Express): Promise<Cleanup> {
           ? { ...verifyDeps, onGateOutcome: rec.onGateOutcome, onGateSpawn: rec.onGateSpawn, onGateExit: rec.onGateExit }
           : verifyDeps,
       );
-      cleanups.push(() => verifyDriver.stop());
+      app.locals.gatePanel = verifyDriver.panel;
+      cleanups.push(() => {
+        verifyDriver.stop();
+        app.locals.gatePanel = null;
+      });
     }
     // El barrido sirve a la memoria y al triaje de skills: corre si cualquiera de los dos está activo.
     if (MEMORY || LEARNED_SKILLS) {

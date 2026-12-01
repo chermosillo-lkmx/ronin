@@ -38,9 +38,9 @@ export function FlowProgress({ flow, now = Date.now() }: { flow: SessionFlow; no
 
 function StageRow({ stage, now, last, link }: { stage: FlowStageProgress; now: number; last: boolean; link: string }) {
   const meta = stageMeta(stage, now);
-  return <li className={`ron-flow-row ${stage.status}`} aria-current={stage.status === "current" || stage.status === "failed" ? "step" : undefined}>
+  return <li className={`ron-flow-row ${stage.status}${stage.override ? " is-override" : ""}`} aria-current={stage.status === "current" || stage.status === "failed" ? "step" : undefined}>
     <span className="ron-flow-rail">
-      <Marker status={stage.status} />
+      <Marker status={stage.status} override={stage.override !== undefined} />
       {!last && <i className={`ron-flow-link ${link}`} />}
     </span>
     <span className="ron-flow-body">
@@ -54,7 +54,11 @@ function StageRow({ stage, now, last, link }: { stage: FlowStageProgress; now: n
 }
 
 /** Las cuatro marcas, dibujadas: a 12 px un glifo de texto no se lee y no se puede recolorear. */
-function Marker({ status }: { status: FlowStageProgress["status"] }) {
+function Marker({ status, override }: { status: FlowStageProgress["status"]; override: boolean }) {
+  if (override) return <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+    <circle cx="6" cy="6" r="5.3" fill="none" stroke="currentColor" strokeWidth="1.4" />
+    <path d="M3.3 6.1 L5.2 8 L8.8 4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>;
   if (status === "done") return <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
     <circle cx="6" cy="6" r="5.5" fill="currentColor" />
     <path d="M3.4 6.2 L5.2 8 L8.6 4.2" stroke="var(--color-bg)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
@@ -82,6 +86,7 @@ export function stageMeta(stage: FlowStageProgress, now: number): string {
 }
 
 function stageMetaBase(stage: FlowStageProgress, now: number): string {
+  if (stage.override) return `PASS manual (override) · por ${stage.override.by}`;
   // Gate de merge: corre con el centinela de la etapa ya tocado, así que su estado va primero.
   if (stage.gate === "running") return "corriendo el gate";
   if (stage.gate === "queued") return "en cola para el gate";

@@ -236,6 +236,42 @@ export interface FlowStageProgress {
   /** Estado del gate de merge aunque la etapa esté cumplida. Espejo de server/src/types.ts. */
   gate?: "queued" | "running" | "failed";
   reason?: string;
+  override?: { by: string; at: number };
+}
+
+export type GateLane = "heavy" | "light";
+
+export interface GateRunView {
+  session: string;
+  stage: string;
+  lane: GateLane;
+  cmd: string;
+  startedAt: number;
+  elapsedMs: number;
+  attempt: number;
+  maxRetries: number;
+  mergeGate: boolean;
+}
+
+export interface GateQueueView {
+  session: string;
+  stage: string;
+  lane: GateLane;
+  cmd: string;
+  queuedAt: number;
+  mergeGate: boolean;
+}
+
+export interface GateSlotUsage {
+  max: number;
+  used: number;
+  free: number;
+}
+
+export interface GatesSnapshot {
+  running: GateRunView[];
+  queue: GateQueueView[];
+  slots: { heavy: GateSlotUsage; light: GateSlotUsage };
 }
 
 export interface SessionFlow {

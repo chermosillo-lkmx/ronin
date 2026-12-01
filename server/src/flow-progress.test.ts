@@ -228,6 +228,28 @@ test("readFlowProgress: un veredicto entregado (notify sent) no pide atención",
   }
 });
 
+test("readFlowProgress: un PASS manual expone el override y un PASS real no", () => {
+  const dir = cicloTemporal();
+  try {
+    centinela(dir, "tests", 1_700_000_200_000);
+    writeFileSync(join(dir, "verify-tests.json"), JSON.stringify({
+      attempts: 0,
+      status: "passed",
+      reason: "override manual",
+      override: { by: "Ana", at: 1_700_000_300_000 },
+    }));
+    assert.deepEqual(readFlowProgress(dir)!.stages[2]!.override, {
+      by: "Ana",
+      at: 1_700_000_300_000,
+    });
+
+    writeFileSync(join(dir, "verify-tests.json"), JSON.stringify({ attempts: 0, status: "passed" }));
+    assert.equal(readFlowProgress(dir)!.stages[2]!.override, undefined);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("readFlowProgress: gate-sin-entregar se apaga en cuanto el worker tocó un centinela posterior", () => {
   const dir = cicloTemporal();
   try {

@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { readFlow, readVerifyState, type VerifyState } from "./stages.js";
-import { DEFAULT_GATE_RETRIES } from "./verify-driver.js";
+import { DEFAULT_GATE_RETRIES, OVERRIDE_REASON } from "./verify-driver.js";
 import type { SessionFlow, FlowStageProgress } from "./types.js";
 
 /**
@@ -69,6 +69,9 @@ export function readFlowProgress(cycle: string): SessionFlow | null {
       ...(fallo ? { attempts: fallo.attempts } : {}),
       ...(gate ? { gate } : {}),
       ...(gate === "failed" && estado?.reason ? { reason: estado.reason } : {}),
+      ...(estado?.status === "passed" && estado.reason === OVERRIDE_REASON && estado.override
+        ? { override: estado.override }
+        : {}),
       // Agotado pide intervención humana pase lo que pase después. El aviso sin entregar, sólo
       // mientras el worker no haya pasado de esa etapa: un centinela posterior dice que siguió.
       ...(agotado

@@ -44,6 +44,41 @@ export function verifyRunDecision(busy: boolean, attempts: number, armed: boolea
 const truncateOutput = (s: string): string => (s.length > 8000 ? s.slice(0, 8000) + "\n…(truncado)" : s);
 export const DEFAULT_KILL_GRACE_MS = 60_000;
 
+/**
+ * Termina un grupo de procesos: SIGTERM a `-pid` y, tras la gracia, SIGKILL si el grupo sigue vivo.
+ * Es exactamente lo que hacía el timeout de `runVerify`; el panel de gates lo reutiliza para
+ * cancelar a mano. Nunca lanza.
+ */
+export function killProcessGroup(pid: number, graceMs = DEFAULT_KILL_GRACE_MS): void {
+  try {
+    process.kill(-pid, "SIGTERM");
+  } catch {
+    /* el grupo ya terminó */
+  }
+  const killTimer = setTimeout(() => {
+    try {
+      process.kill(-pid, 0);
+      process.kill(-pid, "SIGKILL");
+    } catch {
+      /* el grupo terminó durante la gracia */
+    }
+  }, graceMs);
+  killTimer.unref?.();
+}
+
+/**
+ * Capacidad de terminación ligada al ChildProcess que originó el pid: se usa una sola vez y sólo
+ * mientras la corrida no haya cerrado. Así nadie señala un pid que ya no es de esta corrida.
+ */
+function processGroupTerminator(pid: number, leaderAlive: () => boolean, graceMs: number): () => void {
+  let used = false;
+  return () => {
+    if (used || !leaderAlive()) return;
+    used = true;
+    killProcessGroup(pid, graceMs);
+  };
+}
+
 /** `env` se mezcla SOBRE `process.env` (no lo reemplaza): el comando conserva PATH y compañía. */
 export function runVerify(
   cmd: string,
@@ -51,8 +86,11 @@ export function runVerify(
   timeoutMs = 120000,
   env: Record<string, string> = {},
   killGraceMs = DEFAULT_KILL_GRACE_MS,
-  /** Pid del líder del grupo al arrancar y al terminar (para atribuir CPU del gate a su sesión). */
-  hooks: { onSpawn?(pid: number): void; onExit?(pid: number): void } = {},
+  /**
+   * Pid del líder del grupo al arrancar y al terminar (para atribuir CPU del gate a su sesión) y,
+   * al arrancar, la capacidad de terminar ESA corrida (la usa el panel de gates para cancelar).
+   */
+  hooks: { onSpawn?(pid: number, terminate?: () => void): void; onExit?(pid: number): void } = {},
 ): Promise<VerifyResult> {
   return new Promise((resolve) => {
     let out = "";
@@ -77,9 +115,14 @@ export function runVerify(
       return finish({ ok: false, code: null, output: String(e) });
     }
     const spawnedPid = child.pid;
+    // Abierto hasta "close": un nieto puede seguir en el grupo (y con los pipes) tras salir el
+    // shell, y mientras el grupo exista su PGID no se recicla.
+    let closed = false;
+    child.once("close", () => { closed = true; });
     if (spawnedPid) {
+      const terminate = processGroupTerminator(spawnedPid, () => !closed, killGraceMs);
       try {
-        hooks.onSpawn?.(spawnedPid);
+        hooks.onSpawn?.(spawnedPid, terminate);
       } catch {
         /* medir nunca rompe el gate */
       }
@@ -94,22 +137,7 @@ export function runVerify(
 
     timeoutTimer = setTimeout(() => {
       timedOut = true;
-      try {
-        if (child.pid) process.kill(-child.pid, "SIGTERM");
-      } catch {
-        /* already gone */
-      }
-      const killTimer = setTimeout(() => {
-        try {
-          if (child.pid) {
-            process.kill(-child.pid, 0);
-            process.kill(-child.pid, "SIGKILL");
-          }
-        } catch {
-          /* el grupo ya terminó durante la gracia */
-        }
-      }, killGraceMs);
-      killTimer.unref?.();
+      if (child.pid) killProcessGroup(child.pid, killGraceMs);
     }, timeoutMs);
 
     // Cap accumulation (not just the final truncate) so a chatty command before a 120s timeout

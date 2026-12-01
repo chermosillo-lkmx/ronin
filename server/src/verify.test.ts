@@ -3,9 +3,43 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { runVerify, verifyOutcome, verifyRunDecision } from "./verify.js";
+import { killProcessGroup, runVerify, verifyOutcome, verifyRunDecision } from "./verify.js";
 
 const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+test("killProcessGroup: envía SIGTERM y remata con SIGKILL si el grupo sigue vivo", async () => {
+  const originalKill = process.kill;
+  const signals: Array<[number, NodeJS.Signals | 0]> = [];
+  process.kill = ((pid: number, signal: NodeJS.Signals | 0) => {
+    signals.push([pid, signal]);
+    return true;
+  }) as typeof process.kill;
+  try {
+    killProcessGroup(321, 5);
+    assert.deepEqual(signals, [[-321, "SIGTERM"]]);
+    await delay(20);
+    assert.deepEqual(signals, [[-321, "SIGTERM"], [-321, 0], [-321, "SIGKILL"]]);
+  } finally {
+    process.kill = originalKill;
+  }
+});
+
+test("killProcessGroup: si el grupo terminó durante la gracia no manda SIGKILL", async () => {
+  const originalKill = process.kill;
+  const signals: Array<[number, NodeJS.Signals | 0]> = [];
+  process.kill = ((pid: number, signal: NodeJS.Signals | 0) => {
+    signals.push([pid, signal]);
+    if (signal === 0) throw Object.assign(new Error("ESRCH"), { code: "ESRCH" });
+    return true;
+  }) as typeof process.kill;
+  try {
+    killProcessGroup(321, 5);
+    await delay(20);
+    assert.deepEqual(signals, [[-321, "SIGTERM"], [-321, 0]]);
+  } finally {
+    process.kill = originalKill;
+  }
+});
 
 test("verifyRunDecision: paces retries by the worker's busy/idle cycle (survives restart)", () => {
   // first attempt (no state): idle → run
@@ -135,4 +169,20 @@ test("runVerify: si el líder sale durante la gracia, el SIGKILL igual alcanza a
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("runVerify: la capacidad terminate de onSpawn corta la corrida y a sus nietos", async () => {
+  let terminate: (() => void) | undefined;
+  const inicio = Date.now();
+  const corrida = runVerify("sleep 30 & sleep 30; wait", tmpdir(), 60_000, {}, 1_000, {
+    onSpawn: (_pid, t) => { terminate = t; },
+  });
+  await delay(200);
+  assert.equal(typeof terminate, "function");
+  terminate!();
+  const r = await corrida;
+  assert.equal(r.ok, false);
+  assert.notEqual(r.timedOut, true, "una cancelación no es un timeout");
+  assert.ok(Date.now() - inicio < 10_000, "el grupo entero terminó, no esperó al sleep del nieto");
+  terminate!(); // de un solo uso y ya cerrada: no hace nada ni lanza
 });

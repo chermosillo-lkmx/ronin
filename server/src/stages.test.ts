@@ -336,6 +336,42 @@ test("readVerifyState: campo con tipo incorrecto se ignora, el resto se lee", ()
   }
 });
 
+test("readVerifyState conserva queuedAt y override válidos", () => {
+  const cycle = mkdtempSync(join(tmpdir(), "verify-panel-"));
+  try {
+    writeFileSync(
+      join(cycle, "verify-unit.json"),
+      JSON.stringify({
+        attempts: 1,
+        status: "passed",
+        queuedAt: 123,
+        override: { by: "operador (UI)", at: 456 },
+      }),
+    );
+    assert.deepEqual(readVerifyState(cycle, "unit"), {
+      attempts: 1,
+      status: "passed",
+      queuedAt: 123,
+      override: { by: "operador (UI)", at: 456 },
+    });
+  } finally {
+    rmSync(cycle, { recursive: true, force: true });
+  }
+});
+
+test("readVerifyState descarta queuedAt y override inválidos sin perder el estado", () => {
+  const cycle = mkdtempSync(join(tmpdir(), "verify-panel-bad-"));
+  try {
+    writeFileSync(
+      join(cycle, "verify-unit.json"),
+      JSON.stringify({ attempts: 1, status: "failed", queuedAt: "ayer", override: { by: 7, at: "hoy" } }),
+    );
+    assert.deepEqual(readVerifyState(cycle, "unit"), { attempts: 1, status: "failed" });
+  } finally {
+    rmSync(cycle, { recursive: true, force: true });
+  }
+});
+
 test("readVerifyState: shas con valor no hex (HEAD) se descartan enteras", () => {
   const cycle = mkdtempSync(join(tmpdir(), "verify-sha-"));
   try {
