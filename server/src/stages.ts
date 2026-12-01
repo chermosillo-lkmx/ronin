@@ -272,6 +272,8 @@ export interface VerifyState {
   durationMs?: number;
   at?: number;
   queued?: boolean;
+  /** Cuándo entró por primera vez a la cola actual. */
+  queuedAt?: number;
   running?: boolean;
   notify?: "sent" | "failed";
   /** Cuándo empezó la entrega del veredicto al worker (inicial o re-entrega; ver verify-driver). */
@@ -279,6 +281,8 @@ export interface VerifyState {
   /** Prefijo que el gate imprimió en su última línea de veredicto (p. ej. `WCAG-GATE`). */
   gate?: string;
   reason?: string;
+  /** Aprobación explícita del operador, distinta de un PASS producido por el gate. */
+  override?: { by: string; at: number };
 }
 // stage keys are slugs ([a-z0-9-]) so they're safe as a filename component.
 const verifyFile = (stageKey: string): string => `verify-${stageKey}.json`;
@@ -297,11 +301,22 @@ function parseVerifyState(raw: Record<string, unknown>): VerifyState {
   if (typeof raw.durationMs === "number") st.durationMs = raw.durationMs;
   if (typeof raw.at === "number") st.at = raw.at;
   if (typeof raw.queued === "boolean") st.queued = raw.queued;
+  if (typeof raw.queuedAt === "number") st.queuedAt = raw.queuedAt;
   if (typeof raw.running === "boolean") st.running = raw.running;
   if (raw.notify === "sent" || raw.notify === "failed") st.notify = raw.notify;
   if (typeof raw.notifiedAt === "number") st.notifiedAt = raw.notifiedAt;
   if (typeof raw.gate === "string" && /^[A-Z0-9][A-Z0-9_-]*-GATE$/.test(raw.gate)) st.gate = raw.gate;
   if (typeof raw.reason === "string") st.reason = raw.reason;
+  const override = raw.override;
+  if (
+    override &&
+    typeof override === "object" &&
+    !Array.isArray(override) &&
+    typeof (override as Record<string, unknown>).by === "string" &&
+    typeof (override as Record<string, unknown>).at === "number"
+  ) {
+    st.override = override as VerifyState["override"];
+  }
   return st;
 }
 

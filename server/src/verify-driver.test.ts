@@ -1039,6 +1039,7 @@ test("panel: cancelar una corrida de merge queda failed sin shas, no gasta inten
     attempts: 0,
     status: "failed",
     reason: "cancelado por el usuario",
+    notify: "sent",
   });
   assert.equal((f.estado("m1", "pre-merge") as any)?.shas, undefined);
   assert.match(avisos[0] ?? "", /cancelado por el usuario \(no gasta intento\)/);
@@ -1118,7 +1119,7 @@ test("concurrencia: con max 2 y 3 sesiones listas, corren 2 y la tercera queda q
   assert.deepEqual([...f.slots.inFlight.keys()], ["s1:tests", "s2:tests"]);
   assert.deepEqual(f.estado("s1"), { attempts: 0, status: "pending", running: true, queued: false });
   assert.deepEqual(f.estado("s2"), { attempts: 0, status: "pending", running: true, queued: false });
-  assert.deepEqual(f.estado("s3"), { attempts: 0, status: "pending", queued: true });
+  assert.deepEqual({ ...f.estado("s3"), queuedAt: 0 }, { attempts: 0, status: "pending", queued: true, queuedAt: 0 });
   assert.deepEqual(f.informes, []);
 
   // Otro tick con los cupos llenos: nada nuevo corre y la cola no se reescribe.
@@ -1206,7 +1207,7 @@ test("concurrencia: una corrida huérfana (running sin proceso) se vuelve a enco
   assert.deepEqual(f.lanzadas, ["s1"]);
   assert.deepEqual(f.estado("s1"), { attempts: 1, status: "pending", running: true, queued: false });
   // Sin cupo, la otra huérfana queda en la cola (no "corriendo" sin proceso).
-  assert.deepEqual(f.estado("s2"), { attempts: 1, status: "pending", queued: true });
+  assert.deepEqual({ ...f.estado("s2"), queuedAt: 0 }, { attempts: 1, status: "pending", queued: true, queuedAt: 0 });
 
   await f.terminar("s1", false);
   assert.deepEqual(f.estado("s1"), { attempts: 2, status: "failed" }); // un solo intento gastado
@@ -1308,7 +1309,7 @@ test("concurrencia: un gate de merge passed que sale de la cola sin correr queda
   f.estados.set("m1:pre-merge", passedA);
   f.slots.max = 1;
   await f.tick();
-  assert.deepEqual(f.estado("m1", "pre-merge"), { ...passedA, queued: true });
+  assert.deepEqual({ ...f.estado("m1", "pre-merge"), queuedAt: 0 }, { ...passedA, queued: true, queuedAt: 0 });
   ocupado = true;
   await f.tick();
   assert.deepEqual(f.estado("m1", "pre-merge"), passedA);

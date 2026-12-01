@@ -108,8 +108,10 @@ export const UNREADABLE_HEADS_REASON = "no se pudieron leer los HEADs del worktr
 export const NO_REPOS_REASON = "no encontré repos con tests en el worktree";
 export const CHANGED_REASON = "el árbol cambió durante la corrida";
 export const TIMEOUT_REASON = "timeout";
+export const CANCELLED_REASON = "cancelado por el usuario";
+export const OVERRIDE_REASON = "override manual";
 export const PROVISION_FAILED_REASON = "el entorno del worktree no se pudo preparar";
-export const INFRA_REASONS = [TIMEOUT_REASON, PROVISION_FAILED_REASON, CHANGED_REASON] as const;
+export const INFRA_REASONS = [TIMEOUT_REASON, CANCELLED_REASON, PROVISION_FAILED_REASON, CHANGED_REASON] as const;
 /** La etapa del gate de unitarias previo al merge; sin `verifyCmd` se avisa SIN-GATE. */
 export const PRE_MERGE_KEY = "pre-merge";
 /**
@@ -318,6 +320,9 @@ export function verdictMessage(stageKey: string, state: VerifyState, cycle: stri
     return `UNIT-GATE: FAIL — intentos agotados (${state.attempts}/${maxRetries}); pide intervención humana — salida en ${log}, veredicto en ${json}`;
   }
   if (state.status === "passed") {
+    if (state.reason === OVERRIDE_REASON) {
+      return `UNIT-GATE: PASS (override manual por ${state.override?.by ?? "operador"}) — continúa con ${siguiente}`;
+    }
     const sha = Object.values(state.shas ?? {})[0]?.slice(0, 7);
     const cuanto = state.reason === "caché" ? "caché" : `${Math.max(1, Math.round((state.durationMs ?? 0) / 60_000))} min`;
     return `UNIT-GATE: PASS (${sha ? `${sha}, ` : ""}${cuanto}) — continúa con ${siguiente}`;
@@ -333,9 +338,13 @@ export function normalGateMessage(stageKey: string, state: VerifyState, cycle: s
   const log = `${cycle}/verify-${stageKey}.log`;
   const json = `${cycle}/verify-${stageKey}.json`;
   if (state.reason === "sin-gate" || state.status === "sin-gate") return `${prefijo}: SIN-GATE — continúa con ${siguiente}`;
-  if (state.status === "passed") return `${prefijo}: PASS — continúa con ${siguiente}`;
-  if (state.reason === TIMEOUT_REASON) {
-    return `${prefijo}: FAIL — timeout (no gasta intento) — fallo de infraestructura, no de tu código; termina tu turno para re-correr — salida en ${log}`;
+  if (state.status === "passed") {
+    return state.reason === OVERRIDE_REASON
+      ? `${prefijo}: PASS (override manual) — continúa con ${siguiente}`
+      : `${prefijo}: PASS — continúa con ${siguiente}`;
+  }
+  if (state.reason === TIMEOUT_REASON || state.reason === CANCELLED_REASON) {
+    return `${prefijo}: FAIL — ${state.reason} (no gasta intento) — fallo de infraestructura, no de tu código; termina tu turno para re-correr — salida en ${log}`;
   }
   if (state.status === "failed" && state.attempts >= maxRetries) {
     return `${prefijo}: FAIL — intentos agotados (${state.attempts}/${maxRetries}); pide intervención humana — salida en ${log}, veredicto en ${json}`;
@@ -372,6 +381,8 @@ export interface GateSlots {
   inFlight: Map<string, Promise<void>>;
   /** Carril de cada corrida en vuelo. */
   lane?: Map<string, "heavy" | "light">;
+  /** Datos vivos de las corridas que el panel puede observar y controlar. */
+  runs?: Map<string, GateRun>;
   /**
    * Interno del driver (se crea solo): `sesión:etapa` cuyo estado en disco lleva una marca
    * (`queued`, o `running` huérfano) que quizá haya que limpiar. Así una sesión que desaparece
@@ -384,12 +395,26 @@ export interface GateSlots {
   avisando?: Map<string, number>;
 }
 
+export interface GateRun {
+  session: string;
+  stageKey: string;
+  cycle: string;
+  cmd: string;
+  lane: "heavy" | "light";
+  mergeGate: boolean;
+  attempts: number;
+  maxRetries: number;
+  startedAt: number;
+  pid?: number;
+  stop?: "cancel" | "override";
+}
+
 /** Una corrida lista para lanzar: corre, escribe el desenlace y devuelve el informe. */
-type Corrida = () => Promise<GateReport>;
+type Corrida = (run: GateRun) => Promise<GateReport | null>;
 
 /** El estado sin las marcas de cola: lo que queda cuando ya no está ni encolado ni corriendo. */
 function sinMarcas(state: VerifyState): VerifyState {
-  const { queued: _queued, running: _running, ...resto } = state;
+  const { queued: _queued, queuedAt: _queuedAt, running: _running, ...resto } = state;
   return resto;
 }
 
@@ -404,7 +429,7 @@ function desenlaceNormal(state: VerifyState): boolean {
   if (state.running || state.queued) return false;
   return state.status === "passed"
     || state.status === "failed"
-    || (state.status === "pending" && (state.attempts > 0 || state.reason === TIMEOUT_REASON));
+    || (state.status === "pending" && (state.attempts > 0 || state.reason === TIMEOUT_REASON || state.reason === CANCELLED_REASON));
 }
 
 /** Último prefijo válido impreso por el gate en una línea de veredicto. */
@@ -431,6 +456,52 @@ function guardarLog(deps: DriverDeps, cycle: string, stageKey: string, output: s
       /* el propio log falló */
     }
   }
+}
+
+/** Entrega un veredicto sin bloquear y marca el mismo desenlace como enviado o fallido. */
+export function avisarAlWorker(
+  deps: DriverDeps,
+  slots: GateSlots,
+  session: string,
+  cycle: string,
+  stageKey: string,
+  state: VerifyState,
+  texto: string,
+): void {
+  if (!deps.notify) return;
+  const entregas = (slots.entregas ??= new Set());
+  const avisando = (slots.avisando ??= new Map());
+  const registrar = (error: unknown): void => {
+    try {
+      deps.logError?.(error);
+    } catch {
+      /* el propio log falló */
+    }
+  };
+  const llave = `${cycle}:${stageKey}`;
+  avisando.set(llave, (avisando.get(llave) ?? 0) + 1);
+  const entrega = (async () => {
+    let ok = false;
+    try {
+      ok = (await deps.notify!(session, texto)) === true;
+    } catch (error) {
+      registrar(error);
+    }
+    try {
+      const actual = deps.readState(cycle, stageKey);
+      if (actual && actual.notify === undefined && mismoDesenlace(actual, state)) {
+        deps.writeState(cycle, stageKey, { ...actual, notify: ok ? "sent" : "failed" });
+      }
+    } catch (error) {
+      registrar(error);
+    }
+  })().finally(() => {
+    entregas.delete(entrega);
+    const quedan = (avisando.get(llave) ?? 1) - 1;
+    if (quedan > 0) avisando.set(llave, quedan);
+    else avisando.delete(llave);
+  });
+  entregas.add(entrega);
 }
 
 const MAIN_HEALTH_SHA = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
@@ -496,8 +567,9 @@ export async function tickOnce(
   onReport?: (r: GateReport) => void,
 ): Promise<void> {
   const lanes = slots.lane ??= new Map();
+  const runs = slots.runs ??= new Map();
   const marcados = (slots.marked ??= new Map());
-  const entregas = (slots.entregas ??= new Set());
+  slots.entregas ??= new Set();
   const avisando = (slots.avisando ??= new Map());
   const ahora = (): number => deps.now?.() ?? Date.now();
   const vigentes = new Set<string>(); // lanzadas o encoladas en este tick: su marca es actual
@@ -516,38 +588,8 @@ export async function tickOnce(
       registrar(error);
     }
   };
-  /**
-   * Avisa al worker un desenlace recién escrito, sin esperar. Nunca lanza: una
-   * entrega que falla o revienta queda `notify: "failed"`. Sólo marca el estado si sigue siendo
-   * el desenlace avisado — una entrega lenta no puede sellar uno más nuevo.
-   */
-  const avisar = (session: string, cycle: string, stageKey: string, state: VerifyState, texto: string): void => {
-    if (!deps.notify) return;
-    const llave = `${cycle}:${stageKey}`;
-    avisando.set(llave, (avisando.get(llave) ?? 0) + 1);
-    const entrega = (async () => {
-      let ok = false;
-      try {
-        ok = (await deps.notify!(session, texto)) === true;
-      } catch (error) {
-        registrar(error);
-      }
-      try {
-        const actual = deps.readState(cycle, stageKey);
-        if (actual && actual.notify === undefined && mismoDesenlace(actual, state)) {
-          deps.writeState(cycle, stageKey, { ...actual, notify: ok ? "sent" : "failed" });
-        }
-      } catch (error) {
-        registrar(error);
-      }
-    })().finally(() => {
-      entregas.delete(entrega);
-      const quedan = (avisando.get(llave) ?? 1) - 1;
-      if (quedan > 0) avisando.set(llave, quedan);
-      else avisando.delete(llave);
-    });
-    entregas.add(entrega);
-  };
+  const avisar = (session: string, cycle: string, stageKey: string, state: VerifyState, texto: string): void =>
+    avisarAlWorker(deps, slots, session, cycle, stageKey, state, texto);
 
   let sesiones: SessionSnapshot[];
   try {
@@ -736,7 +778,7 @@ export async function tickOnce(
       // esperar un aviso que nunca llegará dejaría el gate debido para siempre.
       const esperaAviso = !gate.mergeGate
         && !!deps.notify
-        && (gate.attempts > 0 || gate.reason === TIMEOUT_REASON)
+        && (gate.attempts > 0 || gate.reason === TIMEOUT_REASON || gate.reason === CANCELLED_REASON)
         && reached === gate.key
         && previo?.notify === undefined;
       const corrida = gate.mergeGate
@@ -755,7 +797,7 @@ export async function tickOnce(
         marcados.set(clave, { cycle, stageKey: gate.key });
         if (previo?.queued !== true || huerfana) {
           const base: VerifyState = previo ? sinMarcas(previo) : { attempts: gate.attempts, status: "pending" };
-          deps.writeState(cycle, gate.key, { ...base, queued: true });
+          deps.writeState(cycle, gate.key, { ...base, queued: true, queuedAt: previo?.queuedAt ?? ahora() });
         }
         continue;
       }
@@ -764,8 +806,20 @@ export async function tickOnce(
       marcados.delete(clave);
       deps.writeState(cycle, gate.key, { attempts: gate.attempts, status: "pending", running: true, queued: false });
       lanes.set(clave, lane);
-      const enVuelo = corrida()
-        .then(informar, (error: unknown) => {
+      const run: GateRun = {
+        session: sesion.name,
+        stageKey: gate.key,
+        cycle,
+        cmd: gate.cmd,
+        lane,
+        mergeGate: gate.mergeGate,
+        attempts: gate.attempts,
+        maxRetries: gate.maxRetries,
+        startedAt: Date.now(),
+      };
+      runs.set(clave, run);
+      const enVuelo = corrida(run)
+        .then((informe) => { if (informe) informar(informe); }, (error: unknown) => {
           // La corrida misma reventó (no un rojo): sin veredicto, se quita `running` y el gate
           // queda como estaba al lanzarse para que el siguiente tick lo reconsidere.
           registrar(error);
@@ -779,6 +833,7 @@ export async function tickOnce(
         .finally(() => {
           slots.inFlight.delete(clave);
           lanes.delete(clave);
+          runs.delete(clave);
         });
       slots.inFlight.set(clave, enVuelo);
     } catch (error) {
@@ -812,16 +867,25 @@ function planGate(
   armado: boolean,
   armar: () => void,
 ): Corrida | null {
-  const pacingAttempts = gate.reason === TIMEOUT_REASON ? Math.max(gate.attempts, 1) : gate.attempts;
+  const pacingAttempts = gate.reason === TIMEOUT_REASON || gate.reason === CANCELLED_REASON
+    ? Math.max(gate.attempts, 1)
+    : gate.attempts;
   const decision = verifyRunDecision(sesion.busy, pacingAttempts, armado);
   if (decision === "arm") armar();
   if (decision !== "run") return null;
   // El desenlace sale de `gate` (el estado al decidir), nunca de una relectura posterior.
-  return async () => {
-    const inicio = Date.now();
-    const resultado = await deps.run(gate.cmd, worktree, runOpts(deps, sesion.name, repo));
+  return async (run) => {
+    const inicio = run.startedAt;
+    const resultado = await deps.run(gate.cmd, worktree, runOpts(deps, sesion.name, repo, run));
     const fin = Date.now();
+    if (run.stop === "override") return null;
     guardarLog(deps, cycle, gate.key, resultado.output);
+    if (run.stop === "cancel") {
+      const state: VerifyState = { attempts: gate.attempts, status: "pending", reason: CANCELLED_REASON };
+      deps.writeState(cycle, gate.key, state);
+      medir(deps, cycle, { session: sesion.name, stage: gate.key, status: state.status, attempts: state.attempts, ran: true, startedAt: inicio, endedAt: fin, reason: state.reason });
+      return { session: sesion.name, stageKey: gate.key, status: state.status, attempts: state.attempts, output: resultado.output };
+    }
     const timeout = porTimeout(resultado);
     const sinGate = resultado.ok && /(?:^|\n)[^\n]*-GATE: SIN-GATE\s*$/.test(resultado.output);
     const gateName = gateDeSalida(resultado.output);
@@ -900,12 +964,16 @@ async function planMergeGate(
   }
 
   // `heads` y `gate.attempts` son la foto del lanzamiento: el desenlace se calcula contra ellos.
-  return async () => {
+  return async (run) => {
     await ensureMergeBasesMeasured(deps, worktree, heads);
-    const inicio = Date.now();
-    const resultado = await deps.run(gate.cmd, worktree, runOpts(deps, sesion.name, repo));
+    const inicio = run.startedAt;
+    const resultado = await deps.run(gate.cmd, worktree, runOpts(deps, sesion.name, repo, run));
     const fin = Date.now();
+    if (run.stop === "override") return null;
     guardarLog(deps, cycle, gate.key, resultado.output);
+    if (run.stop === "cancel") {
+      return informe({ status: "failed", reason: CANCELLED_REASON, attempts: gate.attempts, at: fin }, resultado.output, inicio);
+    }
     // Un PASS sólo vale si el árbol sigue igual que en la foto previa: un commit o una edición a
     // media corrida pudo quedar fuera de lo probado. Sin `shas` → se re-arma con el árbol limpio y el
     // sentinela re-tocado.
@@ -931,11 +999,17 @@ export interface GateRunOpts {
 }
 
 /** Opciones de corrida con los ganchos de pid de la sesión ya puestos. */
-function runOpts(deps: DriverDeps, session: string, repo: string): GateRunOpts {
+function runOpts(deps: DriverDeps, session: string, repo: string, run: GateRun): GateRunOpts {
   return {
     ...deps.gateConfig(repo),
-    onSpawn: (pid) => deps.onGateSpawn?.(session, pid),
-    onExit: (pid) => deps.onGateExit?.(session, pid),
+    onSpawn: (pid) => {
+      run.pid = pid;
+      deps.onGateSpawn?.(session, pid);
+    },
+    onExit: (pid) => {
+      if (run.pid === pid) delete run.pid;
+      deps.onGateExit?.(session, pid);
+    },
   };
 }
 
