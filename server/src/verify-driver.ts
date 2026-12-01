@@ -5,6 +5,7 @@ import { DEFAULT_GATE_SETTINGS } from "./settings.js";
 import { readVerifyState, sentinelMtime, writeVerifyLog, writeVerifyState, type VerifyState } from "./stages.js";
 import { runVerify, verifyOutcome, verifyRunDecision, type VerifyResult } from "./verify.js";
 import { basename } from "node:path";
+import { createGatePanel, type GatePanel } from "./gate-panel.js";
 
 /**
  * P2 — el bucle que faltaba. `verify.ts` traía el ejecutor (`runVerify`), la regla de desenlace
@@ -1026,6 +1027,7 @@ function medir(deps: DriverDeps, cycle: string, e: Omit<GateOutcome, "armedAt">)
 
 export interface DriverHandle {
   stop(): void;
+  panel: GatePanel;
 }
 
 /**
@@ -1041,6 +1043,7 @@ export function startVerifyDriver(deps: DriverDeps, intervalMs = 20_000): Driver
     maxLight: DEFAULT_GATE_SETTINGS.maxConcurrentLight,
     inFlight: new Map(),
     lane: new Map(),
+    runs: new Map(),
   };
   let corriendo = false;
   const timer = setInterval(() => {
@@ -1057,7 +1060,7 @@ export function startVerifyDriver(deps: DriverDeps, intervalMs = 20_000): Driver
       .finally(() => { corriendo = false; });
   }, intervalMs);
   timer.unref?.();
-  return { stop: () => clearInterval(timer) };
+  return { stop: () => clearInterval(timer), panel: createGatePanel(deps, slots) };
 }
 
 /** Dependencias reales: el estado y el ejecutor que ya existían, sin envoltorio nuevo. */
