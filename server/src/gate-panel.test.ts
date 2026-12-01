@@ -114,6 +114,18 @@ test("cancelGate: una corrida sin pid no intenta matar nada", async () => {
   assert.deepEqual(f.killed, []);
 });
 
+test("cancelGate: no cambia un override que ya está deteniendo la corrida", async () => {
+  const f = fixture();
+  f.slots.runs!.set("s1:tests", {
+    session: "s1", stageKey: "tests", cycle: "s1", cmd: "npm test", lane: "light",
+    mergeGate: false, attempts: 0, maxRetries: 2, startedAt: 1, pid: 321, stop: "override",
+  });
+  f.states.set("s1:tests", { attempts: 0, status: "passed", reason: "override manual", at: 10, override: { by: "Ana", at: 10 } });
+  await assert.rejects(() => cancelGate(f.deps as any, f.slots, "s1", "tests", "Beto"), (error) => code(error) === "GATE_ACTION_IN_PROGRESS");
+  assert.deepEqual(f.killed, []);
+  assert.equal(f.slots.runs!.get("s1:tests")?.stop, "override");
+});
+
 test("cancelGate: un gate normal en cola queda pending cancelado y sale de marked", async () => {
   const f = fixture();
   f.states.set("s1:tests", { attempts: 1, status: "pending", queued: true, queuedAt: 10 });

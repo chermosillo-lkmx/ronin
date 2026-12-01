@@ -21,10 +21,32 @@ test("killProcessGroup: envía SIGTERM y remata con SIGKILL si el grupo sigue vi
     return true;
   }) as typeof process.kill;
   try {
-    killProcessGroup!(321, 5);
+    killProcessGroup!(321, 5, () => new Set(["321:inicio"]));
     assert.deepEqual(signals, [[-321, "SIGTERM"]]);
     await delay(20);
     assert.deepEqual(signals, [[-321, "SIGTERM"], [-321, 0], [-321, "SIGKILL"]]);
+  } finally {
+    process.kill = originalKill;
+  }
+});
+
+test("killProcessGroup: no remata un PGID reciclado durante la gracia", async () => {
+  const killProcessGroup = (verifyModule as typeof verifyModule & {
+    killProcessGroup?: (pid: number, graceMs?: number, members?: () => Set<string>) => void;
+  }).killProcessGroup;
+  assert.equal(typeof killProcessGroup, "function");
+
+  const originalKill = process.kill;
+  const signals: Array<[number, NodeJS.Signals | 0]> = [];
+  let reads = 0;
+  process.kill = ((pid: number, signal: NodeJS.Signals | 0) => {
+    signals.push([pid, signal]);
+    return true;
+  }) as typeof process.kill;
+  try {
+    killProcessGroup!(321, 5, () => new Set([reads++ === 0 ? "321:original" : "321:reciclado"]));
+    await delay(20);
+    assert.deepEqual(signals, [[-321, "SIGTERM"]]);
   } finally {
     process.kill = originalKill;
   }

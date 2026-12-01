@@ -993,6 +993,51 @@ test("panel: queuedAt se escribe al entrar a la cola y se conserva en ticks sigu
   assert.equal(f.escrituras.length, escrituras);
 });
 
+test("panel: una cola heredada sin queuedAt recibe fecha al verla el driver", async () => {
+  const f = flota({ sesiones: ["s1", "s2", "s3"], now: () => 250 });
+  f.estados.set("s3:tests", { attempts: 0, status: "pending", queued: true });
+  await f.tick();
+  assert.equal(f.estado("s3")?.queuedAt, 250);
+});
+
+test("panel: un override durante cacheHit impide que el tick lance una foto obsoleta", async () => {
+  const cache = diferido<boolean>();
+  const entered = diferido<void>();
+  const f = flota({
+    sesiones: ["m1"],
+    flowFor: () => MERGE,
+    detect: () => "pre-merge",
+    heads: async () => limpio(SHA_A),
+    cacheHit: async () => { entered.resolve(); return cache.promise; },
+  });
+  const ticking = f.tick();
+  await entered.promise;
+  const override: VerifyState = { attempts: 0, status: "passed", reason: "override manual", at: 50, override: { by: "Ana", at: 50 }, shas: { api: SHA_A } };
+  f.estados.set("m1:pre-merge", override);
+  cache.resolve(false);
+  await ticking;
+  assert.deepEqual(f.lanzadas, []);
+  assert.deepEqual(f.estado("m1", "pre-merge"), override);
+});
+
+test("panel: si un override precede a onSpawn, mata sólo el pid que onSpawn entregue", async () => {
+  const result = diferido<Resultado>();
+  const killed: number[] = [];
+  let spawn: ((pid: number) => void) | undefined;
+  const f = flota({
+    sesiones: ["s1"],
+    run: (_cmd, _cwd, opts) => { spawn = opts.onSpawn; return result.promise; },
+    killProcessGroup: (pid: number) => void killed.push(pid),
+  } as Parameters<typeof flota>[0]);
+  await f.tick();
+  const run = f.slots.runs!.get("s1:tests")!;
+  run.stop = "override";
+  spawn?.(777);
+  assert.deepEqual(killed, [777]);
+  result.resolve({ ok: false, code: 143, output: "terminado" });
+  await f.slots.inFlight.get("s1:tests");
+});
+
 test("panel: cancelar una corrida normal no gasta intento y avisa al worker", async () => {
   const resultado = diferido<Resultado>();
   const avisos: string[] = [];
