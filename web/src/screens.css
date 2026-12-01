@@ -125,6 +125,29 @@
 .ron-status-dot.on  { background: var(--ok); }
 .ron-status-dot.off { background: var(--danger); }
 
+/* ── Panel de gates ───────────────────────────────────────────────────── */
+.ron-gates { min-height: 100%; overflow: auto; }
+.ron-gates-slots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); margin: 0 0 var(--space-5); }
+.ron-gates-slot { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 7px 16px; padding: 12px 14px; border: 1px solid var(--color-divider); border-radius: var(--radius-md); background: var(--color-surface); }
+.ron-gates-slot > span { color: var(--color-neutral-500); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
+.ron-gates-slot > strong { color: var(--color-text); font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.ron-gates-slot > i { grid-column: 1 / -1; height: 3px; overflow: hidden; border-radius: 99px; background: var(--color-neutral-800); }
+.ron-gates-slot > i > b { display: block; height: 100%; border-radius: inherit; background: var(--color-accent); transition: width .2s ease; }
+.ron-gates-slot.heavy > i > b { background: var(--status-warn); }
+.ron-gates-section { margin-top: var(--space-5); }
+.ron-gates-table-wrap { overflow-x: auto; border-top: 1px solid var(--color-divider); }
+.ron-gates-table { min-width: 880px; }
+.ron-gates-table td { vertical-align: middle; }
+.ron-gates-command { display: block; max-width: 290px; overflow: hidden; color: var(--color-neutral-400); text-overflow: ellipsis; white-space: nowrap; }
+.ron-gates-elapsed,.ron-gates-position { color: var(--color-accent-200); font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.ron-gates-lane { display: inline-flex; padding: 2px 6px; border: 1px solid var(--color-divider); border-radius: 99px; color: var(--color-neutral-400); font-size: 10px; }
+.ron-gates-lane.heavy { border-color: color-mix(in srgb, var(--status-warn) 45%, transparent); color: var(--status-warn); }
+.ron-gates-actions { display: flex; gap: 6px; }
+.ron-gates-actions .n-btn { min-height: 26px; padding-inline: 8px; font-size: 10px; }
+.ron-gates-dialog { width: min(500px, calc(100vw - 32px)); }
+.ron-gates-dialog header p { margin: 7px 0 0; color: var(--color-neutral-400); line-height: 1.55; }
+@media (max-width: 720px) { .ron-gates-slots { grid-template-columns: 1fr; } }
+
 /* ── T14/T15: pantalla del editor de workflow (Stepper/Grafo/JSON) ───────── */
 .ron-wf-editor { max-width: 900px; margin: 0 auto; padding: var(--space-4); }
 .ron-wf-editor-head { display: flex; align-items: center; gap: var(--space-3); margin-bottom: var(--space-3); flex-wrap: wrap; }
