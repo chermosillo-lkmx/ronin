@@ -51,7 +51,7 @@ export const SESSION_TOOLS = [
         workflowId: { type: "string" },
         request: { type: "string", description: "Petición para el agente (máx. 8 KB)." },
         name: { type: "string", description: "Nombre de sesión; debe iniciar con cowork-. Si falta, se deriva de la petición." },
-        origen: { type: "string", description: "Referencia externa, p. ej. clickup:<taskId>." },
+        origen: { type: "string", description: "Referencia externa, p. ej. clickup:<taskId> o linear:<ID>." },
         orquestador: {
           type: "string",
           maxLength: 100,
