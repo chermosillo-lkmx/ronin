@@ -949,6 +949,137 @@ function flota(over: Partial<DriverDeps> & { sesiones: string[] }) {
   };
 }
 
+test("panel: una corrida en vuelo expone sus datos y pid, y desaparece al terminar", async () => {
+  const resultado = diferido<Resultado>();
+  const f = flota({
+    sesiones: ["s1"],
+    run: (_cmd, _cwd, opts) => {
+      opts.onSpawn?.(4321);
+      return resultado.promise;
+    },
+  });
+
+  await f.tick();
+  const corrida = (f.slots as any).runs?.get("s1:tests");
+  assert.equal(typeof corrida?.startedAt, "number");
+  assert.deepEqual({ ...corrida, startedAt: 0 }, {
+    session: "s1",
+    stageKey: "tests",
+    cycle: "s1",
+    cmd: "correr-pruebas",
+    lane: "heavy",
+    mergeGate: false,
+    attempts: 0,
+    maxRetries: 2,
+    startedAt: 0,
+    pid: 4321,
+  });
+
+  resultado.resolve({ ok: true, code: 0, output: "verde" });
+  await f.slots.inFlight.get("s1:tests");
+  assert.equal((f.slots as any).runs?.has("s1:tests"), false);
+});
+
+test("panel: queuedAt se escribe al entrar a la cola y se conserva en ticks siguientes", async () => {
+  let ahora = 100;
+  const f = flota({ sesiones: ["s1", "s2", "s3"], now: () => ahora });
+  await f.tick();
+  assert.equal((f.estado("s3") as any)?.queuedAt, 100);
+
+  ahora = 200;
+  const escrituras = f.escrituras.length;
+  await f.tick();
+  assert.equal((f.estado("s3") as any)?.queuedAt, 100);
+  assert.equal(f.escrituras.length, escrituras);
+});
+
+test("panel: cancelar una corrida normal no gasta intento y avisa al worker", async () => {
+  const resultado = diferido<Resultado>();
+  const avisos: string[] = [];
+  const f = flota({
+    sesiones: ["s1"],
+    run: () => resultado.promise,
+    notify: async (_session, text) => { avisos.push(text); return true; },
+  });
+  await f.tick();
+  (f.slots as any).runs.get("s1:tests").stop = "cancel";
+  resultado.resolve({ ok: true, code: 0, output: "verde que ya no cuenta" });
+  await f.slots.inFlight.get("s1:tests");
+
+  assert.deepEqual(f.estado("s1"), {
+    attempts: 0,
+    status: "pending",
+    reason: "cancelado por el usuario",
+  });
+  await f.tick();
+  await Promise.all([...(f.slots.entregas ?? [])]);
+  assert.deepEqual(avisos, [
+    "TESTS-GATE: FAIL — cancelado por el usuario (no gasta intento) — fallo de infraestructura, no de tu código; termina tu turno para re-correr — salida en s1/verify-tests.log",
+  ]);
+});
+
+test("panel: cancelar una corrida de merge queda failed sin shas, no gasta intento y avisa", async () => {
+  const resultado = diferido<Resultado>();
+  const avisos: string[] = [];
+  const f = flota({
+    sesiones: ["m1"],
+    flowFor: () => MERGE,
+    detect: () => "pre-merge",
+    heads: async () => limpio(SHA_A),
+    run: () => resultado.promise,
+    notify: async (_session, text) => { avisos.push(text); return true; },
+  });
+  await f.tick();
+  (f.slots as any).runs.get("m1:pre-merge").stop = "cancel";
+  resultado.resolve({ ok: true, code: 0, output: "verde que ya no cuenta" });
+  await f.slots.inFlight.get("m1:pre-merge");
+  await Promise.all([...(f.slots.entregas ?? [])]);
+
+  assert.deepEqual(sinAt(f.estado("m1", "pre-merge")), {
+    attempts: 0,
+    status: "failed",
+    reason: "cancelado por el usuario",
+  });
+  assert.equal((f.estado("m1", "pre-merge") as any)?.shas, undefined);
+  assert.match(avisos[0] ?? "", /cancelado por el usuario \(no gasta intento\)/);
+});
+
+test("panel: una corrida marcada override no pisa el passed escrito por el operador", async () => {
+  const resultado = diferido<Resultado>();
+  const f = flota({ sesiones: ["s1"], run: () => resultado.promise });
+  await f.tick();
+  const override = {
+    attempts: 0,
+    status: "passed" as const,
+    reason: "override manual",
+    at: 50,
+    override: { by: "Ana", at: 50 },
+  };
+  f.estados.set("s1:tests", override as VerifyState);
+  (f.slots as any).runs.get("s1:tests").stop = "override";
+  resultado.resolve({ ok: false, code: 1, output: "rojo tardío" });
+  await f.slots.inFlight.get("s1:tests");
+  assert.deepEqual(f.estado("s1"), override);
+});
+
+test("panel: mensajes de override distinguen gate normal y pre-merge", () => {
+  assert.equal(typeof (verifyDriver as any).avisarAlWorker, "function");
+  const state = {
+    attempts: 0,
+    status: "passed",
+    reason: "override manual",
+    override: { by: "Ana", at: 10 },
+  } as VerifyState;
+  assert.equal(
+    (verifyDriver as any).normalGateMessage("tests", state, "/ciclo", "curl", 2),
+    "TESTS-GATE: PASS (override manual) — continúa con curl",
+  );
+  assert.equal(
+    verdictMessage("pre-merge", state, "/ciclo", "pr"),
+    "UNIT-GATE: PASS (override manual por Ana) — continúa con pr",
+  );
+});
+
 test("carril: un gate ligero arranca aunque el carril pesado esté lleno", async () => {
   const pesado: GateStage[] = [{ key: "tests", label: "Unit", verifyCmd: "./scripts/unit-gate.sh" }];
   const ligero: GateStage[] = [{ key: "tests", label: "i18n", verifyCmd: "./scripts/i18n-gate.sh" }];
