@@ -207,6 +207,8 @@ export interface FlowStageProgress {
   gate?: "queued" | "running" | "failed";
   /** Razón del FAIL del gate de merge (sucio, timeout, entorno…); sólo con `gate: "failed"`. */
   reason?: string;
+  /** Aprobación manual explícita; nunca se confunde con un PASS producido por el gate. */
+  override?: { by: string; at: number };
 }
 
 export interface SessionFlow {
