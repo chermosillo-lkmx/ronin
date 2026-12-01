@@ -38,6 +38,28 @@ termina su turno, y Ronin re-corre el gate y avisa el nuevo desenlace; si el wor
 no hay re-corrida ni re-aviso. Mientras el aviso esté debido (worker en la etapa, entrega sin
 resolver) el reintento no se arma; si el worker ya siguió o la entrega falló, rige el ritmo de siempre.
 
+## Panel operativo de gates
+
+La vista **Gates** de Ronin muestra las corridas activas, las colas pesada y ligera y el uso de sus
+carriles. Actualiza el estado cada tres segundos y el tiempo transcurrido de las corridas en vivo.
+Desde ahí un operador puede cancelar una corrida o pasar manualmente un gate mediante un diálogo
+de confirmación propio.
+
+- **Cancelar** termina únicamente el grupo de procesos que el driver registró al lanzar esa corrida.
+  Una entrada que todavía está en cola se retira sin enviar señales a procesos. El resultado queda
+  como `cancelled`, no consume intento y conserva el mecanismo normal de aviso al worker.
+- **Pasar** marca el gate como `passed` con `reason: "override"`, registra operador y fecha, y guarda
+  en gates pre-merge los SHAs del HEAD actual como aprobados. Si la corrida ya empezó, sólo termina
+  el PID que el propio driver entregó mediante `onSpawn`; si sigue en cola, no mata ningún proceso.
+  El avance del flujo muestra `PASS manual (override)` para distinguirlo de una verificación real.
+
+La API vive bajo `/api/gates`: `GET /` entrega la instantánea y los POST
+`/:session/:stage/cancel` y `/:session/:stage/pass` ejecutan las acciones. Los POST requieren
+`{ "confirm": true }`, validan el nombre seguro de sesión y una etapa con el patrón
+`^[a-z0-9][a-z0-9-]{0,63}$`, y responden errores como `{ "error", "code" }`. El panel no acepta
+cancelar ni pasar gates que no pertenezcan al flujo alcanzado de la sesión, y nunca señala un PID
+que no provenga de `onSpawn` en una corrida viva del driver.
+
 | dónde | etapa con gate | notas |
 |---|---|---|
 | `workflows.json` (catálogo): `tmux-worker-loop`, `claude-plan-codex-impl`, `hotfix-verificado` | `pre-merge` (entre `tests` y `pr`) | `tmux-worker-loop` y `hotfix-verificado` ganan una etapa `pr` explícita; `tests` ya no lleva gate |
