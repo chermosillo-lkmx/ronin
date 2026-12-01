@@ -37,7 +37,17 @@ ok()  { say "✅ $*"; }
 # Repos de servicio: los que tienen src/ (como siempre) y los que guardan su código en otro
 # directorio (gate-source-dirs.sh, p. ej. hub/). Uno con tests/ o package.json cuyo código no se
 # puede ubicar entra también: si trae cambios, falla cerrado.
-is_candidate() { [ -d "$1/src" ] || [ -d "$1/tests" ] || [ -f "$1/package.json" ]; }
+# Las tres reglas sólo miran Python (raise/AppError/error_code): un repo Node (package.json) sin
+# proyecto Python (el propio Ronin, una app Angular) no es un servicio a gatear. Sin esto, Ronin
+# corriendo el gate en su worktree caía en «no sé dónde está el código de producto» → FAIL. Un repo
+# sin package.json sigue entrando aunque no declare proyecto Python: ahí se falla cerrado.
+is_python_project() {
+  local f
+  for f in pyproject.toml setup.py setup.cfg .coveragerc Pipfile; do [ -f "$1/$f" ] && return 0; done
+  compgen -G "$1/requirements*.txt" > /dev/null
+}
+is_node_only() { [ -f "$1/package.json" ] && ! is_python_project "$1"; }
+is_candidate() { { [ -d "$1/src" ] || [ -d "$1/tests" ] || [ -f "$1/package.json" ]; } && ! is_node_only "$1"; }
 candidates=()
 if [ -d "$ROOT/.git" ] || [ -f "$ROOT/.git" ]; then
   is_candidate "$ROOT" && candidates+=("$ROOT")

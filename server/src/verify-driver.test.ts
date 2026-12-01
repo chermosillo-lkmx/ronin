@@ -1420,19 +1420,277 @@ test("notify: una entrega que llega tarde no marca un desenlace más nuevo", asy
   assert.equal(a.estado()?.notify, undefined);
 });
 
-test("notify: gate sin mergeGate no notifica", async () => {
+const NORMAL_WCAG: GateStage[] = [
+  { key: "implementing", label: "Impl" },
+  { key: "wcag", label: "WCAG", verifyCmd: "wcag-gate", maxRetries: 2, heavy: true },
+  { key: "pre-merge", label: "Pre-merge" },
+];
+
+type ResultadoNormal = { ok: boolean; code: number | null; output: string; timedOut?: boolean };
+
+/** Gate normal con estado mutable para recorrer varios ticks (corrida, entrega y re-arme). */
+function avisosNormales(over: {
+  busy?: boolean;
+  reached?: string;
+  estado?: VerifyState | null;
+  entrega?: () => Promise<boolean>;
+  run?: () => Promise<ResultadoNormal>;
+  now?: number;
+} = {}) {
+  let busy = over.busy ?? false;
+  let reached = over.reached ?? "wcag";
+  let estado = over.estado ?? null;
+  let ahora = over.now ?? 1_000;
+  const escritos: VerifyState[] = [];
   const mensajes: string[] = [];
-  const dir = mkdtempSync(join(tmpdir(), "ronin-gate-"));
-  try {
-    const d = deps({ cycle: dir, notify: async (_s, t) => { mensajes.push(t); return true; } });
-    const slots: GateSlots = { max: 99, inFlight: new Map() };
-    await tickOnce(d, new Map(), slots);
-    await Promise.all([...slots.inFlight.values()]);
-    await Promise.all([...(slots.entregas ?? [])]);
-    assert.deepEqual(mensajes, []);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  let corridas = 0;
+  const armed = new Map<string, boolean>();
+  const slots: GateSlots = { max: 99, inFlight: new Map() };
+  const d = deps({
+    cycle: "/ciclo",
+    flowFor: () => NORMAL_WCAG,
+    detect: () => reached,
+    listSessions: async () => [{ name: "cowork-x", busy }],
+    readState: (_c, stageKey) => stageKey === "wcag" ? estado : null,
+    writeState: (_c, stageKey, state) => {
+      if (stageKey !== "wcag") return;
+      estado = state;
+      escritos.push(state);
+    },
+    run: async () => {
+      corridas++;
+      return over.run?.() ?? { ok: true, code: 0, output: "WCAG-GATE: PASS\n" };
+    },
+    notify: async (_session, text) => {
+      mensajes.push(text);
+      return over.entrega?.() ?? true;
+    },
+    now: () => ahora,
+  });
+  return {
+    d,
+    slots,
+    armed,
+    escritos,
+    mensajes,
+    estado: () => estado,
+    corridas: () => corridas,
+    setBusy: (value: boolean) => { busy = value; },
+    setReached: (value: string) => { reached = value; },
+    setEstado: (value: VerifyState | null) => { estado = value; },
+    setNow: (value: number) => { ahora = value; },
+    clearEscritos: () => { escritos.length = 0; },
+    tick: async () => {
+      await tickOnce(d, armed, slots);
+      await Promise.all([...slots.inFlight.values()]);
+      await Promise.all([...(slots.entregas ?? [])]);
+    },
+  };
+}
+
+test("T1 notify: PASS de gate normal avisa una vez y queda sent", async () => {
+  const a = avisosNormales();
+  await a.tick(); // corre; el desenlace se entrega en el tick siguiente
+  assert.deepEqual(a.mensajes, []);
+  await a.tick();
+  assert.deepEqual(a.mensajes, ["WCAG-GATE: PASS — continúa con pre-merge"]);
+  assert.equal(a.estado()?.gate, "WCAG-GATE");
+  assert.equal(a.estado()?.notify, "sent");
+  await a.tick();
+  await a.tick();
+  assert.equal(a.corridas(), 1);
+  assert.equal(a.mensajes.length, 1);
+});
+
+test("T2 notify: FAIL de gate normal con intentos restantes pide corregir y terminar turno", async () => {
+  const a = avisosNormales({ estado: { attempts: 1, status: "pending", gate: "WCAG-GATE" } });
+  await a.tick();
+  assert.deepEqual(a.mensajes, [
+    "WCAG-GATE: FAIL (intento 1/2) — lee /ciclo/verify-wcag.log (salida del gate), corrige, commitea y termina tu turno; Ronin vuelve a correr el gate",
+  ]);
+  assert.equal(a.estado()?.notify, "sent");
+});
+
+test("T3 notify: FAIL de gate normal agotado pide intervención humana", async () => {
+  const a = avisosNormales({ estado: { attempts: 2, status: "failed", gate: "WCAG-GATE" } });
+  await a.tick();
+  assert.deepEqual(a.mensajes, [
+    "WCAG-GATE: FAIL — intentos agotados (2/2); pide intervención humana — salida en /ciclo/verify-wcag.log, veredicto en /ciclo/verify-wcag.json",
+  ]);
+});
+
+test("T4 notify: SIN-GATE normal conserva el prefijo de la última línea del gate", async () => {
+  const a = avisosNormales({ run: async () => ({ ok: true, code: 0, output: "· nada que gatear\nI18N-GATE: SIN-GATE\n" }) });
+  await a.tick();
+  await a.tick();
+  assert.deepEqual(a.mensajes, ["I18N-GATE: SIN-GATE — continúa con pre-merge"]);
+  assert.equal(a.estado()?.gate, "I18N-GATE");
+});
+
+test("T5 notify: timeout de gate normal explica infraestructura y no gastar intento", async () => {
+  const a = avisosNormales({ run: async () => ({ ok: false, code: null, output: "lento\n[timeout]", timedOut: true }) });
+  await a.tick();
+  await a.tick();
+  assert.deepEqual(a.mensajes, [
+    "WCAG-GATE: FAIL — timeout (no gasta intento) — fallo de infraestructura, no de tu código; termina tu turno para re-correr — salida en /ciclo/verify-wcag.log",
+  ]);
+  assert.equal(a.estado()?.attempts, 0);
+});
+
+test("T6 notify: gate normal sin línea de veredicto usa el prefijo de la etapa", async () => {
+  const a = avisosNormales({ run: async () => ({ ok: true, code: 0, output: "todo verde, sin pie de gate" }) });
+  await a.tick();
+  await a.tick();
+  assert.deepEqual(a.mensajes, ["WCAG-GATE: PASS — continúa con pre-merge"]);
+  assert.equal(a.estado()?.gate, undefined);
+});
+
+test("T7 notify: desenlace normal espera a que el worker quede ocioso en la misma etapa", async () => {
+  const corrida = diferido<ResultadoNormal>();
+  const a = avisosNormales({ run: () => corrida.promise });
+  await tickOnce(a.d, a.armed, a.slots);
+  a.setBusy(true);
+  corrida.resolve({ ok: true, code: 0, output: "WCAG-GATE: PASS\n" });
+  await Promise.all([...a.slots.inFlight.values()]);
+
+  await a.tick();
+  assert.deepEqual(a.mensajes, []);
+  assert.equal(a.estado()?.notify, undefined);
+  a.setBusy(false);
+  await a.tick();
+  await a.tick();
+  assert.deepEqual(a.mensajes, ["WCAG-GATE: PASS — continúa con pre-merge"]);
+});
+
+test("T8 notify: gate normal no interrumpe ni escribe si el worker ya está en otra etapa", async () => {
+  const a = avisosNormales();
+  await a.tick();
+  a.setReached("done");
+  a.clearEscritos();
+  await a.tick();
+  assert.deepEqual(a.mensajes, []);
+  assert.deepEqual(a.escritos, []);
+  assert.equal(a.estado()?.notify, undefined);
+});
+
+test("T9 notify: entrega fallida de gate normal queda failed y no se reintenta", async () => {
+  const a = avisosNormales({
+    estado: { attempts: 0, status: "passed", gate: "WCAG-GATE" },
+    entrega: async () => false,
+  });
+  await a.tick();
+  assert.equal(a.estado()?.notify, "failed");
+  await a.tick();
+  assert.equal(a.mensajes.length, 1);
+});
+
+test("T10 notify: FAIL normal avisado se re-arma sólo tras ocupado y vuelve a avisar", async () => {
+  const resultados: ResultadoNormal[] = [
+    { ok: false, code: 1, output: "WCAG-GATE: FAIL\n" },
+    { ok: true, code: 0, output: "WCAG-GATE: PASS\n" },
+  ];
+  const a = avisosNormales({ run: async () => resultados.shift()! });
+  await a.tick();
+  await a.tick();
+  assert.equal(a.corridas(), 1);
+  assert.equal(a.mensajes.length, 1);
+
+  await a.tick(); // ocioso sin haber trabajado: no arma, corre ni re-avisa
+  assert.equal(a.corridas(), 1);
+  assert.equal(a.mensajes.length, 1);
+
+  a.setBusy(true);
+  await a.tick();
+  a.setBusy(false);
+  await a.tick(); // re-corre el gate armado
+  assert.equal(a.corridas(), 2);
+  await a.tick(); // entrega el desenlace nuevo
+  assert.deepEqual(a.mensajes, [
+    "WCAG-GATE: FAIL (intento 1/2) — lee /ciclo/verify-wcag.log (salida del gate), corrige, commitea y termina tu turno; Ronin vuelve a correr el gate",
+    "WCAG-GATE: PASS — continúa con pre-merge",
+  ]);
+});
+
+test("notify: un FAIL normal que termina con el worker ocupado no se arma antes de avisarse", async () => {
+  const primera = diferido<ResultadoNormal>();
+  const resultados: Array<Promise<ResultadoNormal>> = [
+    primera.promise,
+    Promise.resolve({ ok: true, code: 0, output: "WCAG-GATE: PASS\n" }),
+  ];
+  const a = avisosNormales({ run: () => resultados.shift()! });
+
+  await tickOnce(a.d, a.armed, a.slots);
+  a.setBusy(true);
+  primera.resolve({ ok: false, code: 1, output: "WCAG-GATE: FAIL\n" });
+  await Promise.all([...a.slots.inFlight.values()]);
+
+  await a.tick(); // ocupado antes de recibir el FAIL: todavía no es trabajo correctivo
+  assert.equal(a.armed.get("cowork-x:wcag"), undefined);
+  assert.deepEqual(a.mensajes, []);
+
+  a.setBusy(false);
+  await a.tick(); // este ciclo sólo entrega el FAIL
+  assert.equal(a.corridas(), 1);
+  assert.deepEqual(a.mensajes, [
+    "WCAG-GATE: FAIL (intento 1/2) — lee /ciclo/verify-wcag.log (salida del gate), corrige, commitea y termina tu turno; Ronin vuelve a correr el gate",
+  ]);
+  await a.tick(); // seguir ocioso no re-corre
+  assert.equal(a.corridas(), 1);
+
+  a.setBusy(true);
+  await a.tick(); // ahora sí: ocupado después del aviso arma el reintento
+  assert.equal(a.armed.get("cowork-x:wcag"), true);
+  a.setBusy(false);
+  await a.tick();
+  assert.equal(a.corridas(), 2);
+});
+
+test("notify: un FAIL normal con el worker ya en otra etapa se sigue re-corriendo por ocupado→ocioso (sin aviso)", async () => {
+  // El aviso no se manda porque el worker ya siguió; esperar ese aviso dejaría el gate debido para siempre.
+  const a = avisosNormales({ reached: "pre-merge", estado: { attempts: 1, status: "pending", gate: "WCAG-GATE" } });
+  a.setBusy(true);
+  await a.tick();
+  a.setBusy(false);
+  await a.tick();
+  assert.equal(a.corridas(), 1);
+  // pre-merge sin verifyCmd recibe su SIN-GATE (regla aparte); el gate wcag no interrumpe.
+  assert.deepEqual(a.mensajes.filter((m) => m.startsWith("WCAG-GATE")), []);
+});
+
+test("notify: un FAIL normal cuya entrega falló se sigue re-corriendo por ocupado→ocioso", async () => {
+  const a = avisosNormales({ estado: { attempts: 1, status: "pending", gate: "WCAG-GATE", notifiedAt: 900, notify: "failed" } });
+  a.setBusy(true);
+  await a.tick();
+  a.setBusy(false);
+  await a.tick();
+  assert.equal(a.corridas(), 1);
+});
+
+test("T11 notify: stale normal cuenta desde notifiedAt y nunca desde at", async () => {
+  const perdido = avisosNormales({
+    busy: true,
+    now: 10 * 60_000,
+    estado: { attempts: 0, status: "passed", gate: "WCAG-GATE", at: 1, notifiedAt: 1 },
+  });
+  await perdido.tick();
+  assert.equal(perdido.estado()?.notify, "failed");
+  assert.deepEqual(perdido.mensajes, []);
+
+  const esperando = avisosNormales({
+    busy: true,
+    now: 10 * 60_000,
+    estado: { attempts: 0, status: "passed", gate: "WCAG-GATE", at: 1 },
+  });
+  await esperando.tick();
+  assert.equal(esperando.estado()?.notify, undefined);
+  assert.deepEqual(esperando.escritos, []);
+});
+
+test("T12 notify: el merge conserva verdictMessage y no recibe aviso doble", async () => {
+  const a = avisos({ cacheHit: async () => true });
+  await a.tick();
+  await a.tick();
+  assert.deepEqual(a.mensajes.map(([, text]) => text), ["UNIT-GATE: PASS (aaaaaaa, caché) — continúa con pr"]);
 });
 
 test("notify: con el estado real en disco (otro orden de claves al releer) también queda marcado", async () => {
@@ -1500,7 +1758,7 @@ test("notify: los desenlaces sin corrida (sucio, HEADs ilegibles, árbol cambiad
   assert.equal(typeof cambiado.estado()?.at, "number");
 });
 
-test("notify: un gate normal viejo sin notify no se marca (sólo el de merge avisa)", async () => {
+test("notify: un gate normal viejo sin notifiedAt no se marca como entrega perdida", async () => {
   const escritos: VerifyState[] = [];
   const d = deps({
     cycle: "/c",
@@ -1653,7 +1911,7 @@ test("SIN-GATE de un gate normal se persiste passed con reason sin-gate", async 
     writeState: (_c, _k, state) => void guardado.push(state),
   });
   const [informe] = await tick(d, new Map());
-  assert.deepEqual(guardado, [{ attempts: 0, status: "passed", reason: "sin-gate" }]);
+  assert.deepEqual(guardado, [{ attempts: 0, status: "passed", gate: "I18N-GATE", reason: "sin-gate" }]);
   assert.equal(informe.status, "passed");
 });
 

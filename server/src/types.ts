@@ -196,8 +196,8 @@ export interface FlowStageProgress {
   /** Intentos gastados de verifyCmd; sólo viaja con `failed`. */
   attempts?: number;
   /**
-   * `gate-sin-entregar`: el veredicto del gate de merge no se le pudo entregar al worker (verify
-   * notify "failed"). `gate-agotado`: el gate de merge falló con todos sus intentos gastados.
+   * `gate-sin-entregar`: el veredicto de un gate no se le pudo entregar al worker (verify notify
+   * "failed"). `gate-agotado`: el gate de merge falló con todos sus intentos gastados.
    */
   attention?: "gate-sin-entregar" | "gate-agotado";
   /**
