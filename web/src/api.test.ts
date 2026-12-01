@@ -220,3 +220,37 @@ test("F2: el error de resolveSkillProposal conserva el code del servidor (para p
     globalThis.fetch = originalFetch;
   }
 });
+
+test("gates: getGates usa GET /api/gates", async () => {
+  const originalFetch = globalThis.fetch;
+  const snapshot = { running: [], queue: [], slots: { heavy: { max: 2, used: 0, free: 2 }, light: { max: 4, used: 0, free: 4 } } };
+  try {
+    globalThis.fetch = async (input, init) => {
+      assert.equal(input, "/api/gates");
+      assert.equal(init, undefined);
+      return new Response(JSON.stringify(snapshot));
+    };
+    assert.deepEqual(await (api as any).getGates(), snapshot);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("gates: cancelGate y passGate codifican ruta y mandan confirm true", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls: Array<{ url: string; method?: string; body?: unknown }> = [];
+  try {
+    globalThis.fetch = async (input, init) => {
+      calls.push({ url: String(input), method: init?.method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      return new Response(JSON.stringify({ ok: true }));
+    };
+    await (api as any).cancelGate("cowork a/b", "tests unit");
+    await (api as any).passGate("cowork a/b", "pre-merge");
+    assert.deepEqual(calls, [
+      { url: "/api/gates/cowork%20a%2Fb/tests%20unit/cancel", method: "POST", body: { confirm: true } },
+      { url: "/api/gates/cowork%20a%2Fb/pre-merge/pass", method: "POST", body: { confirm: true } },
+    ]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

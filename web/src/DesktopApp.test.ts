@@ -13,3 +13,10 @@ test("DesktopApp monta WorkflowWorkspace en la vista workflows y no WorkflowEdit
   assert.doesNotMatch(source, /\bWorkflowEditorScreen\b/);
   assert.doesNotMatch(source, /WorkflowEditorScreen/);
 });
+
+test("DesktopApp monta GatesScreen y el riel Gates", () => {
+  const source = readFileSync(new URL("./DesktopApp.tsx", import.meta.url), "utf8");
+  assert.match(source, /import\s*\{\s*GatesScreen\s*\}\s*from\s*["']\.\/screens\/GatesScreen["']/);
+  assert.match(source, /label=["']Gates["']/);
+  assert.match(source, /view\s*===\s*["']gates["']\s*&&\s*<GatesScreen/);
+});

@@ -107,3 +107,19 @@ test("stageMeta: gate de merge en cola, corriendo, fallido y agotado", () => {
   assert.match(fallo, /timeout/);
   assert.match(stageMeta({ key: "pre-merge", label: "Gate", status: "failed", gate: "failed", attempts: 3, attention: "gate-agotado" }, AHORA), /intentos agotados/);
 });
+
+test("FlowProgress: un override usa meta y clase propias, no el verde de PASS real", () => {
+  const stage = {
+    key: "pre-merge",
+    label: "Gate",
+    status: "done",
+    override: { by: "Ana", at: AHORA - 60_000 },
+  } as any;
+  assert.equal(stageMeta(stage, AHORA), "PASS manual (override) · por Ana");
+  const html = renderToString(createElement(FlowProgress, {
+    flow: { done: 1, total: 1, stages: [stage] },
+    now: AHORA,
+  }));
+  assert.match(html, /ron-flow-row done is-override/);
+  assert.match(html, /PASS manual \(override\) · por Ana/);
+});
