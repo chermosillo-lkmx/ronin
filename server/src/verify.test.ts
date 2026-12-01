@@ -4,8 +4,31 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { runVerify, verifyOutcome, verifyRunDecision } from "./verify.js";
+import * as verifyModule from "./verify.js";
 
 const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+test("killProcessGroup: envía SIGTERM y remata con SIGKILL si el grupo sigue vivo", async () => {
+  const killProcessGroup = (verifyModule as typeof verifyModule & {
+    killProcessGroup?: (pid: number, graceMs?: number) => void;
+  }).killProcessGroup;
+  assert.equal(typeof killProcessGroup, "function");
+
+  const originalKill = process.kill;
+  const signals: Array<[number, NodeJS.Signals | 0]> = [];
+  process.kill = ((pid: number, signal: NodeJS.Signals | 0) => {
+    signals.push([pid, signal]);
+    return true;
+  }) as typeof process.kill;
+  try {
+    killProcessGroup!(321, 5);
+    assert.deepEqual(signals, [[-321, "SIGTERM"]]);
+    await delay(20);
+    assert.deepEqual(signals, [[-321, "SIGTERM"], [-321, 0], [-321, "SIGKILL"]]);
+  } finally {
+    process.kill = originalKill;
+  }
+});
 
 test("verifyRunDecision: paces retries by the worker's busy/idle cycle (survives restart)", () => {
   // first attempt (no state): idle → run
