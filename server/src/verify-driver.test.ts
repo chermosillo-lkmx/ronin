@@ -1296,6 +1296,26 @@ test("startVerifyDriver: el cupo se lee en cada tick (maxConcurrent sin reinicia
   }
 });
 
+test("startVerifyDriver: expone el panel ligado a los slots vivos", () => {
+  mock.timers.enable({ apis: ["setInterval"] });
+  try {
+    const f = flota({ sesiones: [] });
+    const handle = startVerifyDriver(f.d, 1000) as ReturnType<typeof startVerifyDriver> & { panel?: { snapshot(): unknown } };
+    assert.equal(typeof handle.panel?.snapshot, "function");
+    assert.deepEqual(handle.panel?.snapshot(), {
+      running: [],
+      queue: [],
+      slots: {
+        heavy: { max: 2, used: 0, free: 2 },
+        light: { max: 4, used: 0, free: 4 },
+      },
+    });
+    handle.stop();
+  } finally {
+    mock.timers.reset();
+  }
+});
+
 test("concurrencia: un gate de merge passed que sale de la cola sin correr queda como estaba", async () => {
   let ocupado = false;
   const f = flota({
