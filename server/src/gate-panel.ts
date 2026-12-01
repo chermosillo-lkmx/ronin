@@ -31,6 +31,7 @@ export interface GateQueueView {
   lane: "heavy" | "light";
   cmd: string;
   queuedAt: number;
+  mergeGate: boolean;
 }
 
 export interface GatesSnapshot {
@@ -114,6 +115,7 @@ function recordAction(
 }
 
 function stopRun(deps: GatePanelDeps, run: GateRun, stop: "cancel" | "override", requirePid: boolean): void {
+  if (run.stop) throw new GatePanelError(409, "GATE_ACTION_IN_PROGRESS", "El gate ya está procesando otra acción");
   if (run.pid === undefined) {
     if (requirePid) throw new GatePanelError(409, "GATE_NOT_STARTED", "La corrida todavía no tiene pid");
     run.stop = stop;
@@ -124,7 +126,7 @@ function stopRun(deps: GatePanelDeps, run: GateRun, stop: "cancel" | "override",
 }
 
 export function gatesSnapshot(deps: GatePanelDeps, slots: GateSlots, now = Date.now()): GatesSnapshot {
-  const running = [...(slots.runs?.values() ?? [])].map((run): GateRunView => ({
+  const running = [...(slots.runs?.values() ?? [])].filter((run) => !run.stop).map((run): GateRunView => ({
     session: run.session,
     stage: run.stageKey,
     lane: run.lane,
@@ -152,6 +154,7 @@ export function gatesSnapshot(deps: GatePanelDeps, slots: GateSlots, now = Date.
       lane: isHeavyStage(stage) ? "heavy" : "light",
       cmd,
       queuedAt: state.queuedAt ?? 0,
+      mergeGate: stage.mergeGate === true,
     });
   }
   queue.sort((a, b) => a.queuedAt - b.queuedAt);

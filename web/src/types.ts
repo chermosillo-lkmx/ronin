@@ -259,6 +259,7 @@ export interface GateQueueView {
   lane: GateLane;
   cmd: string;
   queuedAt: number;
+  mergeGate: boolean;
 }
 
 export interface GateSlotUsage {

@@ -47,8 +47,9 @@ de confirmación propio.
 
 - **Cancelar** termina únicamente el grupo de procesos que el driver registró al lanzar esa corrida.
   Una entrada que todavía está en cola se retira sin enviar señales a procesos. El resultado queda
-  como `cancelled`, no consume intento y conserva el mecanismo normal de aviso al worker.
-- **Pasar** marca el gate como `passed` con `reason: "override"`, registra operador y fecha, y guarda
+  `pending` (gate normal) o `failed` (pre-merge), con razón `cancelado por el usuario`; no consume
+  intento y conserva el mecanismo normal de aviso al worker.
+- **Pasar** marca el gate como `passed` con `reason: "override manual"`, registra operador y fecha, y guarda
   en gates pre-merge los SHAs del HEAD actual como aprobados. Si la corrida ya empezó, sólo termina
   el PID que el propio driver entregó mediante `onSpawn`; si sigue en cola, no mata ningún proceso.
   El avance del flujo muestra `PASS manual (override)` para distinguirlo de una verificación real.

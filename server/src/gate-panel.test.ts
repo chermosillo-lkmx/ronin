@@ -81,8 +81,8 @@ test("gatesSnapshot: muestra corridas, cola ordenada y cupos por carril", () => 
       startedAt: 1_000, elapsedMs: 1_500, attempt: 2, maxRetries: 3, mergeGate: true,
     }],
     queue: [
-      { session: "s2", stage: "tests", lane: "light", cmd: "npm test", queuedAt: 800 },
-      { session: "s3", stage: "tests", lane: "light", cmd: "npm test", queuedAt: 900 },
+      { session: "s2", stage: "tests", lane: "light", cmd: "npm test", queuedAt: 800, mergeGate: false },
+      { session: "s3", stage: "tests", lane: "light", cmd: "npm test", queuedAt: 900, mergeGate: false },
     ],
     slots: {
       heavy: { max: 2, used: 1, free: 1 },

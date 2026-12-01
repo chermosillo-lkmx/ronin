@@ -10,7 +10,7 @@ const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 test("killProcessGroup: envía SIGTERM y remata con SIGKILL si el grupo sigue vivo", async () => {
   const killProcessGroup = (verifyModule as typeof verifyModule & {
-    killProcessGroup?: (pid: number, graceMs?: number) => void;
+    killProcessGroup?: (pid: number, graceMs?: number, members?: () => Set<string>) => void;
   }).killProcessGroup;
   assert.equal(typeof killProcessGroup, "function");
 

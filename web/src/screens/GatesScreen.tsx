@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
 import { cancelGate, getGates, passGate } from "../api";
-import { confirmText, formatElapsed, laneLabel, slotSummary, type GateAction } from "../components/gates/model";
-import type { GateRunView, GatesSnapshot } from "../types";
+import { confirmText, formatElapsed, laneLabel, slotSummary, type ConfirmGate, type GateAction } from "../components/gates/model";
+import type { GatesSnapshot } from "../types";
 
 interface GateConfirmation {
   action: GateAction;
-  gate: GateRunView;
+  gate: ConfirmGate;
 }
 
 export function GatesScreen({ initial }: { initial?: GatesSnapshot }) {
@@ -107,15 +107,16 @@ export function GatesScreen({ initial }: { initial?: GatesSnapshot }) {
         <div className="ron-tests-section-head"><strong>{`Cola · ${snapshot.queue.length}`}</strong></div>
         <div className="ron-gates-table-wrap">
           <table className="table ron-gates-table">
-            <thead><tr><th>Posición</th><th>Sesión</th><th>Etapa</th><th>Carril</th><th>Espera desde</th></tr></thead>
+            <thead><tr><th>Posición</th><th>Sesión</th><th>Etapa</th><th>Carril</th><th>Espera desde</th><th>Acciones</th></tr></thead>
             <tbody>
-              {snapshot.queue.length === 0 && <tr><td colSpan={5} className="ron-empty-cell">La cola está vacía.</td></tr>}
+              {snapshot.queue.length === 0 && <tr><td colSpan={6} className="ron-empty-cell">La cola está vacía.</td></tr>}
               {snapshot.queue.map((gate, index) => <tr key={`${gate.session}:${gate.stage}`}>
                 <td className="ron-gates-position">{index + 1}</td>
                 <td><code>{gate.session}</code></td>
                 <td>{gate.stage}</td>
                 <td><span className={`ron-gates-lane ${gate.lane}`}>{laneLabel(gate.lane)}</span></td>
                 <td>{`${new Date(gate.queuedAt).toLocaleTimeString()} · ${formatElapsed(now - gate.queuedAt)}`}</td>
+                <td><button className="n-btn n-btn-danger" onClick={() => setConfirmation({ action: "cancel", gate })}>Cancelar</button></td>
               </tr>)}
             </tbody>
           </table>

@@ -3,7 +3,7 @@ import { cacheHit, realGitPort, repoHeads, type RepoHead } from "./gate-cache.js
 import { readProvisionState, type ProvisionState } from "./provision.js";
 import { DEFAULT_GATE_SETTINGS } from "./settings.js";
 import { readVerifyState, sentinelMtime, writeVerifyLog, writeVerifyState, type VerifyState } from "./stages.js";
-import { runVerify, verifyOutcome, verifyRunDecision, type VerifyResult } from "./verify.js";
+import { killProcessGroup, runVerify, verifyOutcome, verifyRunDecision, type VerifyResult } from "./verify.js";
 import { basename } from "node:path";
 import { createGatePanel, type GatePanel } from "./gate-panel.js";
 
@@ -272,6 +272,8 @@ export interface DriverDeps {
   onGateOutcome?(e: GateOutcome): void;
   onGateSpawn?(session: string, pid: number): void;
   onGateExit?(session: string, pid: number): void;
+  /** Terminación del grupo registrado por onSpawn; inyectable para pruebas del panel. */
+  killProcessGroup?(pid: number): void;
   /** Guarda la salida de la corrida en `<cycle>/verify-<etapa>.log` (se sobrescribe). Best-effort. */
   writeLog?(cycle: string, stageKey: string, output: string): void;
   /** HEAD y suciedad de cada sub-repo del worktree; null si git no se pudo leer. */
@@ -786,6 +788,9 @@ export async function tickOnce(
         ? await planMergeGate(deps, sesion, launch.repo, worktree, cycle, gate, heads, informar, avisarDesenlace)
         : esperaAviso ? null : planGate(deps, sesion, launch.repo, worktree, cycle, gate, armed.get(clave) === true || huerfana || encolado, () => armed.set(clave, true));
       if (!corrida) continue;
+      // `planMergeGate` espera caché/HEADs. Una acción del panel durante esa espera gana: nunca
+      // se lanza ni se pisa con `running` una foto que ya no coincide con el estado persistido.
+      if (canonico(deps.readState(cycle, gate.key)) !== canonico(previo)) continue;
 
       vigentes.add(clave);
       const lane = gate.heavy ? "heavy" : "light";
@@ -796,7 +801,7 @@ export async function tickOnce(
         // conserva el estado previo (p.ej. un passed con sus SHAs): al salir de la cola sin correr,
         // quitar la marca lo deja tal cual estaba.
         marcados.set(clave, { cycle, stageKey: gate.key });
-        if (previo?.queued !== true || huerfana) {
+        if (previo?.queued !== true || previo.queuedAt === undefined || huerfana) {
           const base: VerifyState = previo ? sinMarcas(previo) : { attempts: gate.attempts, status: "pending" };
           deps.writeState(cycle, gate.key, { ...base, queued: true, queuedAt: previo?.queuedAt ?? ahora() });
         }
@@ -967,6 +972,7 @@ async function planMergeGate(
   // `heads` y `gate.attempts` son la foto del lanzamiento: el desenlace se calcula contra ellos.
   return async (run) => {
     await ensureMergeBasesMeasured(deps, worktree, heads);
+    if (run.stop) return null;
     const inicio = run.startedAt;
     const resultado = await deps.run(gate.cmd, worktree, runOpts(deps, sesion.name, repo, run));
     const fin = Date.now();
@@ -1006,6 +1012,9 @@ function runOpts(deps: DriverDeps, session: string, repo: string, run: GateRun):
     onSpawn: (pid) => {
       run.pid = pid;
       deps.onGateSpawn?.(session, pid);
+      // Un override puede ocurrir entre registrar la corrida y el spawn real. El único pid que se
+      // termina aquí es precisamente el que acaba de entregar onSpawn para esta corrida.
+      if (run.stop) (deps.killProcessGroup ?? killProcessGroup)(pid);
     },
     onExit: (pid) => {
       if (run.pid === pid) delete run.pid;

@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 
 /**
  * P2: run a stage's `verifyCmd` (a pass/fail exit-code check) in the worker's cwd. Default-deny:
@@ -44,14 +44,41 @@ export function verifyRunDecision(busy: boolean, attempts: number, armed: boolea
 const truncateOutput = (s: string): string => (s.length > 8000 ? s.slice(0, 8000) + "\n…(truncado)" : s);
 export const DEFAULT_KILL_GRACE_MS = 60_000;
 
-/** Termina un grupo de procesos y lo remata tras la gracia si todavía existe. */
-export function killProcessGroup(pid: number, graceMs = DEFAULT_KILL_GRACE_MS): void {
+type GroupMembers = () => Set<string>;
+
+/** Identidades estables (pid + fecha de arranque) de los miembros actuales de un process group. */
+function processGroupMembers(pgid: number): Set<string> {
+  try {
+    const output = execFileSync("ps", ["-ww", "-axo", "pid=,pgid=,lstart="], { encoding: "utf8" });
+    const members = new Set<string>();
+    for (const line of output.split("\n")) {
+      const match = line.match(/^\s*(\d+)\s+(\d+)\s+(.+?)\s*$/);
+      if (!match || Number(match[2]) !== pgid) continue;
+      members.add(`${match[1]}:${match[3]}`);
+    }
+    return members;
+  } catch {
+    return new Set();
+  }
+}
+
+/** Termina un grupo propio y sólo lo remata si conserva algún miembro de la foto inicial. */
+export function killProcessGroup(
+  pid: number,
+  graceMs = DEFAULT_KILL_GRACE_MS,
+  members: GroupMembers = () => processGroupMembers(pid),
+): void {
+  const owned = members();
+  // Fail closed: sin una identidad del grupo no se arriesga señalar un PGID ya reciclado.
+  if (owned.size === 0) return;
   try {
     process.kill(-pid, "SIGTERM");
   } catch {
     /* el grupo ya terminó */
   }
   const killTimer = setTimeout(() => {
+    const current = members();
+    if (![...current].some((member) => owned.has(member))) return;
     try {
       process.kill(-pid, 0);
       process.kill(-pid, "SIGKILL");
