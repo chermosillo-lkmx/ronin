@@ -67,8 +67,13 @@ export function killProcessGroup(
   pid: number,
   graceMs = DEFAULT_KILL_GRACE_MS,
   members: GroupMembers = () => processGroupMembers(pid),
+  ownedAtSpawn?: Set<string>,
 ): void {
-  const owned = members();
+  const current = members();
+  // Si el caller trae la identidad tomada al recibir onSpawn, primero demuestra que el líder sigue
+  // siendo nuestro. Sólo entonces la foto completa actual (incluidos nietos) queda bajo custodia.
+  if (ownedAtSpawn && ![...current].some((member) => ownedAtSpawn.has(member))) return;
+  const owned = current;
   // Fail closed: sin una identidad del grupo no se arriesga señalar un PGID ya reciclado.
   if (owned.size === 0) return;
   try {
@@ -89,6 +94,22 @@ export function killProcessGroup(
   killTimer.unref?.();
 }
 
+/** Capacidad de terminación ligada al ChildProcess que originó el pid; no se reconstruye después. */
+function processGroupTerminator(
+  pid: number,
+  leaderAlive: () => boolean,
+  graceMs: number,
+  members: GroupMembers = () => processGroupMembers(pid),
+): () => void {
+  const ownedAtSpawn = members();
+  let used = false;
+  return () => {
+    if (used || !leaderAlive()) return;
+    used = true;
+    killProcessGroup(pid, graceMs, members, ownedAtSpawn);
+  };
+}
+
 /** `env` se mezcla SOBRE `process.env` (no lo reemplaza): el comando conserva PATH y compañía. */
 export function runVerify(
   cmd: string,
@@ -97,7 +118,7 @@ export function runVerify(
   env: Record<string, string> = {},
   killGraceMs = DEFAULT_KILL_GRACE_MS,
   /** Pid del líder del grupo al arrancar y al terminar (para atribuir CPU del gate a su sesión). */
-  hooks: { onSpawn?(pid: number): void; onExit?(pid: number): void } = {},
+  hooks: { onSpawn?(pid: number, terminate?: () => void): void; onExit?(pid: number): void } = {},
 ): Promise<VerifyResult> {
   return new Promise((resolve) => {
     let out = "";
@@ -122,13 +143,19 @@ export function runVerify(
       return finish({ ok: false, code: null, output: String(e) });
     }
     const spawnedPid = child.pid;
+    let terminate: (() => void) | undefined;
     if (spawnedPid) {
+      terminate = processGroupTerminator(
+        spawnedPid,
+        () => child.exitCode === null && child.signalCode === null,
+        killGraceMs,
+      );
       try {
-        hooks.onSpawn?.(spawnedPid);
+        hooks.onSpawn?.(spawnedPid, terminate);
       } catch {
         /* medir nunca rompe el gate */
       }
-      child.once("close", () => {
+      child.once("exit", () => {
         try {
           hooks.onExit?.(spawnedPid);
         } catch {
@@ -139,7 +166,7 @@ export function runVerify(
 
     timeoutTimer = setTimeout(() => {
       timedOut = true;
-      if (child.pid) killProcessGroup(child.pid, killGraceMs);
+      terminate?.();
     }, timeoutMs);
 
     // Cap accumulation (not just the final truncate) so a chatty command before a 120s timeout

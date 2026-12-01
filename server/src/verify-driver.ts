@@ -3,7 +3,7 @@ import { cacheHit, realGitPort, repoHeads, type RepoHead } from "./gate-cache.js
 import { readProvisionState, type ProvisionState } from "./provision.js";
 import { DEFAULT_GATE_SETTINGS } from "./settings.js";
 import { readVerifyState, sentinelMtime, writeVerifyLog, writeVerifyState, type VerifyState } from "./stages.js";
-import { killProcessGroup, runVerify, verifyOutcome, verifyRunDecision, type VerifyResult } from "./verify.js";
+import { runVerify, verifyOutcome, verifyRunDecision, type VerifyResult } from "./verify.js";
 import { basename } from "node:path";
 import { createGatePanel, type GatePanel } from "./gate-panel.js";
 
@@ -396,6 +396,8 @@ export interface GateSlots {
   entregas?: Set<Promise<void>>;
   /** Interno: `ciclo:etapa` → entregas en curso en ESTE proceso; ésas nunca se dan por perdidas. */
   avisando?: Map<string, number>;
+  /** Acciones del panel reclamadas mientras una operación asíncrona valida el gate. */
+  actions?: Set<string>;
 }
 
 export interface GateRun {
@@ -409,6 +411,8 @@ export interface GateRun {
   maxRetries: number;
   startedAt: number;
   pid?: number;
+  /** Capacidad creada por runVerify al recibir este pid concreto desde onSpawn. */
+  terminate?: () => void;
   stop?: "cancel" | "override";
 }
 
@@ -785,7 +789,7 @@ export async function tickOnce(
         && reached === gate.key
         && previo?.notify === undefined;
       const corrida = gate.mergeGate
-        ? await planMergeGate(deps, sesion, launch.repo, worktree, cycle, gate, heads, informar, avisarDesenlace)
+        ? await planMergeGate(deps, sesion, launch.repo, worktree, cycle, gate, heads, previo, informar, avisarDesenlace)
         : esperaAviso ? null : planGate(deps, sesion, launch.repo, worktree, cycle, gate, armed.get(clave) === true || huerfana || encolado, () => armed.set(clave, true));
       if (!corrida) continue;
       // `planMergeGate` espera caché/HEADs. Una acción del panel durante esa espera gana: nunca
@@ -925,6 +929,7 @@ async function planMergeGate(
   cycle: string,
   gate: Gate,
   heads: RepoHead[] | null | undefined,
+  expectedState: VerifyState | null,
   informar: (r: GateReport) => void,
   avisar: (state: VerifyState) => void,
 ): Promise<Corrida | null> {
@@ -964,7 +969,11 @@ async function planMergeGate(
   }
 
   const shas = shasOf(heads);
-  if (await deps.cacheHit(deps.readState(cycle, gate.key), heads, worktree, MERGE_GATE_E2E_DIRS)) {
+  const hit = await deps.cacheHit(expectedState, heads, worktree, MERGE_GATE_E2E_DIRS);
+  // Una acción del panel mientras Git/caché estaban pendientes gana incluso cuando la caché da
+  // positivo: no se puede escribir un PASS automático sobre un veredicto humano más reciente.
+  if (canonico(deps.readState(cycle, gate.key)) !== canonico(expectedState)) return null;
+  if (hit) {
     informar(informe({ attempts: gate.attempts, status: "passed", shas, durationMs: 0, at: Date.now(), reason: "caché" }, "caché"));
     return null;
   }
@@ -1001,7 +1010,7 @@ async function planMergeGate(
 export interface GateRunOpts {
   timeoutMs: number;
   env: Record<string, string>;
-  onSpawn?(pid: number): void;
+  onSpawn?(pid: number, terminate?: () => void): void;
   onExit?(pid: number): void;
 }
 
@@ -1009,16 +1018,29 @@ export interface GateRunOpts {
 function runOpts(deps: DriverDeps, session: string, repo: string, run: GateRun): GateRunOpts {
   return {
     ...deps.gateConfig(repo),
-    onSpawn: (pid) => {
+    onSpawn: (pid, terminate) => {
       run.pid = pid;
-      deps.onGateSpawn?.(session, pid);
+      const termination = terminate ?? (deps.killProcessGroup ? () => deps.killProcessGroup!(pid) : undefined);
+      if (termination) run.terminate = termination;
       // Un override puede ocurrir entre registrar la corrida y el spawn real. El único pid que se
       // termina aquí es precisamente el que acaba de entregar onSpawn para esta corrida.
-      if (run.stop) (deps.killProcessGroup ?? killProcessGroup)(pid);
+      if (run.stop) run.terminate?.();
+      try {
+        deps.onGateSpawn?.(session, pid);
+      } catch {
+        /* las métricas nunca cambian la decisión ni impiden una terminación */
+      }
     },
     onExit: (pid) => {
-      if (run.pid === pid) delete run.pid;
-      deps.onGateExit?.(session, pid);
+      if (run.pid === pid) {
+        delete run.pid;
+        delete run.terminate;
+      }
+      try {
+        deps.onGateExit?.(session, pid);
+      } catch {
+        /* best-effort */
+      }
     },
   };
 }

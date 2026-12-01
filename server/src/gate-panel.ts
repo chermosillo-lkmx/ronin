@@ -1,6 +1,5 @@
 import { recordEvent, type HistoryEvent } from "./history.js";
 import { type VerifyState } from "./stages.js";
-import { killProcessGroup } from "./verify.js";
 import {
   avisarAlWorker,
   CANCELLED_REASON,
@@ -78,6 +77,15 @@ interface GateContext {
 
 const activeKey = (session: string, stage: string): string => `${session}:${stage}`;
 
+function claimAction(slots: GateSlots, key: string): () => void {
+  const actions = slots.actions ??= new Set();
+  if (actions.has(key)) {
+    throw new GatePanelError(409, "GATE_ACTION_IN_PROGRESS", "El gate ya está procesando otra acción");
+  }
+  actions.add(key);
+  return () => { actions.delete(key); };
+}
+
 function sessionFromKey(key: string): string {
   const separator = key.lastIndexOf(":");
   return separator < 0 ? key : key.slice(0, separator);
@@ -121,12 +129,14 @@ function stopRun(deps: GatePanelDeps, run: GateRun, stop: "cancel" | "override",
     run.stop = stop;
     return;
   }
+  const terminate = run.terminate ?? (deps.killProcessGroup ? () => deps.killProcessGroup!(run.pid!) : undefined);
+  if (!terminate) throw new GatePanelError(409, "GATE_NOT_STARTED", "La corrida no tiene una terminación registrada");
   run.stop = stop;
-  (deps.killProcessGroup ?? killProcessGroup)(run.pid);
+  terminate();
 }
 
 export function gatesSnapshot(deps: GatePanelDeps, slots: GateSlots, now = Date.now()): GatesSnapshot {
-  const running = [...(slots.runs?.values() ?? [])].filter((run) => !run.stop).map((run): GateRunView => ({
+  const running = [...(slots.runs?.values() ?? [])].filter((run) => !run.stop && !slots.actions?.has(activeKey(run.session, run.stageKey))).map((run): GateRunView => ({
     session: run.session,
     stage: run.stageKey,
     lane: run.lane,
@@ -140,6 +150,7 @@ export function gatesSnapshot(deps: GatePanelDeps, slots: GateSlots, now = Date.
 
   const queue: GateQueueView[] = [];
   for (const [key, marked] of slots.marked ?? []) {
+    if (slots.actions?.has(key)) continue;
     const state = deps.readState(marked.cycle, marked.stageKey);
     if (state?.queued !== true) continue;
     const session = sessionFromKey(key);
@@ -184,34 +195,39 @@ export async function cancelGate(
 ): Promise<void> {
   const context = gateContext(deps, session, stageKey);
   const key = activeKey(session, stageKey);
-  const run = slots.runs?.get(key);
-  if (run) {
-    stopRun(deps, run, "cancel", true);
-    recordAction(deps, "gate-cancel", session, stageKey, context.repo, by, CANCELLED_REASON);
-    return;
-  }
+  const release = claimAction(slots, key);
+  try {
+    const run = slots.runs?.get(key);
+    if (run) {
+      stopRun(deps, run, "cancel", true);
+      recordAction(deps, "gate-cancel", session, stageKey, context.repo, by, CANCELLED_REASON);
+      return;
+    }
 
-  const state = deps.readState(context.cycle, stageKey);
-  if (!slots.marked?.has(key) || state?.queued !== true) {
-    throw new GatePanelError(409, "GATE_NOT_ACTIVE", "El gate no está corriendo ni en cola");
+    const state = deps.readState(context.cycle, stageKey);
+    if (!slots.marked?.has(key) || state?.queued !== true) {
+      throw new GatePanelError(409, "GATE_NOT_ACTIVE", "El gate no está corriendo ni en cola");
+    }
+    slots.marked.delete(key);
+    const cancelled: VerifyState = context.stage.mergeGate === true
+      ? { attempts: state.attempts, status: "failed", reason: CANCELLED_REASON, at: now }
+      : { attempts: state.attempts, status: "pending", reason: CANCELLED_REASON };
+    deps.writeState(context.cycle, stageKey, cancelled);
+    if (context.stage.mergeGate === true) {
+      avisarAlWorker(
+        deps,
+        slots,
+        session,
+        context.cycle,
+        stageKey,
+        cancelled,
+        verdictMessage(stageKey, cancelled, context.cycle, context.next, context.worktree, context.stage.maxRetries),
+      );
+    }
+    recordAction(deps, "gate-cancel", session, stageKey, context.repo, by, CANCELLED_REASON);
+  } finally {
+    release();
   }
-  slots.marked.delete(key);
-  const cancelled: VerifyState = context.stage.mergeGate === true
-    ? { attempts: state.attempts, status: "failed", reason: CANCELLED_REASON, at: now }
-    : { attempts: state.attempts, status: "pending", reason: CANCELLED_REASON };
-  deps.writeState(context.cycle, stageKey, cancelled);
-  if (context.stage.mergeGate === true) {
-    avisarAlWorker(
-      deps,
-      slots,
-      session,
-      context.cycle,
-      stageKey,
-      cancelled,
-      verdictMessage(stageKey, cancelled, context.cycle, context.next, context.worktree, context.stage.maxRetries),
-    );
-  }
-  recordAction(deps, "gate-cancel", session, stageKey, context.repo, by, CANCELLED_REASON);
 }
 
 export async function passGate(
@@ -232,45 +248,49 @@ export async function passGate(
   if (previous?.status === "passed") {
     throw new GatePanelError(409, "GATE_ALREADY_PASSED", "El gate ya está aprobado");
   }
-
-  let shas: Record<string, string> | undefined;
-  if (context.stage.mergeGate === true) {
-    const heads = await deps.heads(context.worktree);
-    if (!heads || heads.length === 0) {
-      throw new GatePanelError(409, "GATE_HEADS_UNREADABLE", "No se pudieron leer los HEADs del worktree");
-    }
-    if (heads.some((head) => head.dirty)) {
-      throw new GatePanelError(409, "GATE_DIRTY_TREE", "El worktree tiene cambios sin commitear");
-    }
-    shas = Object.fromEntries(heads.map((head) => [head.repo, head.sha]));
-  }
-
   const key = activeKey(session, stageKey);
-  const run = slots.runs?.get(key);
-  if (run) stopRun(deps, run, "override", false);
-  slots.marked?.delete(key);
+  const release = claimAction(slots, key);
+  try {
+    let shas: Record<string, string> | undefined;
+    if (context.stage.mergeGate === true) {
+      const heads = await deps.heads(context.worktree);
+      if (!heads || heads.length === 0) {
+        throw new GatePanelError(409, "GATE_HEADS_UNREADABLE", "No se pudieron leer los HEADs del worktree");
+      }
+      if (heads.some((head) => head.dirty)) {
+        throw new GatePanelError(409, "GATE_DIRTY_TREE", "El worktree tiene cambios sin commitear");
+      }
+      shas = Object.fromEntries(heads.map((head) => [head.repo, head.sha]));
+    }
 
-  const passed: VerifyState = {
-    attempts: previous?.attempts ?? run?.attempts ?? 0,
-    status: "passed",
-    reason: OVERRIDE_REASON,
-    at: now,
-    override: { by, at: now },
-    ...(shas ? { shas } : {}),
-  };
-  deps.writeState(context.cycle, stageKey, passed);
-  if (context.stage.mergeGate === true) {
-    avisarAlWorker(
-      deps,
-      slots,
-      session,
-      context.cycle,
-      stageKey,
-      passed,
-      verdictMessage(stageKey, passed, context.cycle, context.next, context.worktree, context.stage.maxRetries),
-    );
+    const run = slots.runs?.get(key);
+    if (run) stopRun(deps, run, "override", false);
+    slots.marked?.delete(key);
+
+    const passed: VerifyState = {
+      attempts: previous?.attempts ?? run?.attempts ?? 0,
+      status: "passed",
+      reason: OVERRIDE_REASON,
+      at: now,
+      override: { by, at: now },
+      ...(shas ? { shas } : {}),
+    };
+    deps.writeState(context.cycle, stageKey, passed);
+    if (context.stage.mergeGate === true) {
+      avisarAlWorker(
+        deps,
+        slots,
+        session,
+        context.cycle,
+        stageKey,
+        passed,
+        verdictMessage(stageKey, passed, context.cycle, context.next, context.worktree, context.stage.maxRetries),
+      );
+    }
+    recordAction(deps, "gate-pass", session, stageKey, context.repo, by, OVERRIDE_REASON);
+  } finally {
+    release();
   }
-  recordAction(deps, "gate-pass", session, stageKey, context.repo, by, OVERRIDE_REASON);
 }
 
 export function createGatePanel(deps: GatePanelDeps, slots: GateSlots): GatePanel {
