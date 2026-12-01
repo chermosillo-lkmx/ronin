@@ -43,7 +43,7 @@ export interface ManagedSessionLaunchInput {
   agent?: string;
   request?: string;
   inputs?: Record<string, string>;
-  /** Referencia externa que originó la sesión (p. ej. `clickup:<taskId>`). Solo informativa. */
+  /** Referencia externa que originó la sesión (p. ej. `clickup:<taskId>` o `linear:<ID>`). Solo informativa. */
   origin?: string;
   /** Nombre del proceso que coordina esta sesión. Solo informativo. */
   orchestrator?: string;

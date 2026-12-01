@@ -48,7 +48,7 @@ const PLACEHOLDERS: Record<PromptKey, string[]> = {
 // 6 filtradas son densas (un solo \n). Sólo `adhoc` conserva blancos.
 export const DEFAULT_PROMPTS: Record<PromptKey, string> = {
   adhoc: [
-    "Tarea ad-hoc (no es de ClickUp/Jira). Resuelve/responde esto directamente —",
+    "Tarea ad-hoc (no es de ClickUp/Linear/Jira/GitLab). Resuelve/responde esto directamente —",
     "NO uses /tmux-worker-loop. Trabajas desde la raíz del monorepo (knowledge base + todos los servicios).",
     "",
     "{body}",
@@ -78,7 +78,7 @@ export const DEFAULT_PROMPTS: Record<PromptKey, string> = {
     "- No corras build/test/app/migraciones (npm run build, npm test/install, make, alembic/migrate, ni levantar servidores):",
     "  generan dist/coverage o reescriben lockfiles.",
     "- No hagas ninguna escritura por red: nada de curl que no sea GET (prohibido -X POST/PUT/PATCH/DELETE y -d),",
-    "  ni gh pr create / gh ... comment, ni comentar/actualizar ClickUp/Jira/GitLab.",
+    "  ni gh pr create / gh ... comment, ni comentar/actualizar ClickUp/Linear/Jira/GitLab.",
     "SOLO puedes: leer archivos, grep/rg/find, git log/diff/show/blame (lectura), y ESCRIBIR ÚNICAMENTE",
     "{ev}/research.md y {ev}/summary.md (más los touch de centinelas en {cycle}).",
     "Investiga este ticket de principio a fin y deja un PLAN de implementación propuesto (que otro worker ejecutará luego).",

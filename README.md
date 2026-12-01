@@ -200,8 +200,8 @@ arrancar, `0600`; el data dir es `COWORK_DATA_DIR` o `server/data`).
 - `listar_repos_y_workflows()` → `{ repos, workflows: [{ id, name, stages }] }`
 - `crear_sesion(repo, workflowId, request, name?, origen?, orquestador?)` →
   `{ name, branch, worktree }`. Solo repos configurados y workflows del catálogo; `origen` (p. ej.
-  `clickup:<taskId>`) queda en `launch.json`. `orquestador` identifica al coordinador externo y
-  excluye esa sesión del seguimiento de Telegram.
+  `clickup:<taskId>` o `linear:<ID>`) queda en `launch.json`. `orquestador` identifica al coordinador
+  externo y excluye esa sesión del seguimiento de Telegram.
 - `estado_sesiones(names?)` → etapa actual, avance, atención, `needsInput`, pregunta, `options`
   (sólo en menús numerados) y gate fallido.
 - `responder_sesion(name, text)` → escribe en el pane que pidió atención (tope de 16 KB, igual que

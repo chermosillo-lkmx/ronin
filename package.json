@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "main": "desktop/dist/main/index.js",
-  "description": "Dashboard local de tareas que orquesta workers Claude vía tmux + integraciones (ClickUp/Jira/GitLab)",
+  "description": "Dashboard local de tareas que orquesta workers Claude vía tmux + integraciones (ClickUp/Linear/Jira/GitLab)",
   "workspaces": [
     "server",
     "web"
