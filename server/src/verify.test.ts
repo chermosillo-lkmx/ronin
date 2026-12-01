@@ -52,6 +52,32 @@ test("killProcessGroup: no remata un PGID reciclado durante la gracia", async ()
   }
 });
 
+test("killProcessGroup: no toca un grupo que ya no conserva la propiedad capturada en onSpawn", async () => {
+  const killProcessGroup = (verifyModule as typeof verifyModule & {
+    killProcessGroup?: (
+      pid: number,
+      graceMs?: number,
+      members?: () => Set<string>,
+      ownedAtSpawn?: Set<string>,
+    ) => void;
+  }).killProcessGroup;
+  assert.equal(typeof killProcessGroup, "function");
+
+  const originalKill = process.kill;
+  const signals: Array<[number, NodeJS.Signals | 0]> = [];
+  process.kill = ((pid: number, signal: NodeJS.Signals | 0) => {
+    signals.push([pid, signal]);
+    return true;
+  }) as typeof process.kill;
+  try {
+    killProcessGroup!(321, 5, () => new Set(["321:reciclado"]), new Set(["321:propio"]));
+    await delay(20);
+    assert.deepEqual(signals, []);
+  } finally {
+    process.kill = originalKill;
+  }
+});
+
 test("verifyRunDecision: paces retries by the worker's busy/idle cycle (survives restart)", () => {
   // first attempt (no state): idle → run
   assert.equal(verifyRunDecision(false, 0, false), "run");

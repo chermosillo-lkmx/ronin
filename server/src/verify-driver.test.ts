@@ -1020,6 +1020,26 @@ test("panel: un override durante cacheHit impide que el tick lance una foto obso
   assert.deepEqual(f.estado("m1", "pre-merge"), override);
 });
 
+test("panel: un override durante cacheHit positivo tampoco se pisa con el PASS de caché", async () => {
+  const cache = diferido<boolean>();
+  const entered = diferido<void>();
+  const f = flota({
+    sesiones: ["m1"],
+    flowFor: () => MERGE,
+    detect: () => "pre-merge",
+    heads: async () => limpio(SHA_A),
+    cacheHit: async () => { entered.resolve(); return cache.promise; },
+  });
+  const ticking = f.tick();
+  await entered.promise;
+  const override: VerifyState = { attempts: 0, status: "passed", reason: "override manual", at: 50, override: { by: "Ana", at: 50 }, shas: { api: SHA_A } };
+  f.estados.set("m1:pre-merge", override);
+  cache.resolve(true);
+  await ticking;
+  assert.deepEqual(f.lanzadas, []);
+  assert.deepEqual(f.estado("m1", "pre-merge"), override);
+});
+
 test("panel: si un override precede a onSpawn, mata sólo el pid que onSpawn entregue", async () => {
   const result = diferido<Resultado>();
   const killed: number[] = [];
@@ -1034,6 +1054,24 @@ test("panel: si un override precede a onSpawn, mata sólo el pid que onSpawn ent
   run.stop = "override";
   spawn?.(777);
   assert.deepEqual(killed, [777]);
+  result.resolve({ ok: false, code: 143, output: "terminado" });
+  await f.slots.inFlight.get("s1:tests");
+});
+
+test("panel: un callback de métricas que falla no impide matar un spawn tardío", async () => {
+  const result = diferido<Resultado>();
+  const killed: number[] = [];
+  let spawn: ((pid: number) => void) | undefined;
+  const f = flota({
+    sesiones: ["s1"],
+    run: (_cmd, _cwd, opts) => { spawn = opts.onSpawn; return result.promise; },
+    onGateSpawn: () => { throw new Error("métricas caídas"); },
+    killProcessGroup: (pid: number) => void killed.push(pid),
+  } as Parameters<typeof flota>[0]);
+  await f.tick();
+  f.slots.runs!.get("s1:tests")!.stop = "override";
+  spawn?.(778);
+  assert.deepEqual(killed, [778]);
   result.resolve({ ok: false, code: 143, output: "terminado" });
   await f.slots.inFlight.get("s1:tests");
 });

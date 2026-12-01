@@ -16,6 +16,12 @@ const STAGES: GateStage[] = [
   { key: "done", label: "Fin" },
 ];
 
+function deferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  const promise = new Promise<T>((done) => { resolve = done; });
+  return { promise, resolve };
+}
+
 function fixture() {
   const states = new Map<string, VerifyState>();
   const events: unknown[] = [];
@@ -187,6 +193,26 @@ test("passGate: pre-merge guarda los SHAs del HEAD limpio y avisa", async () => 
     notify: "sent",
   });
   assert.equal(notices[0], "UNIT-GATE: PASS (override manual por Ana) — continúa con done");
+});
+
+test("passGate: una cancelación concurrente no adelanta el override de un gate en cola", async () => {
+  const f = fixture();
+  const heads = deferred<Array<{ repo: string; sha: string; dirty: boolean }>>();
+  const entered = deferred<void>();
+  f.deps.heads = async () => { entered.resolve(); return heads.promise; };
+  f.states.set("s1:pre-merge", { attempts: 0, status: "pending", queued: true, queuedAt: 10 });
+  f.slots.marked!.set("s1:pre-merge", { cycle: "s1", stageKey: "pre-merge" });
+
+  const passing = passGate(f.deps as any, f.slots, "s1", "pre-merge", "Ana", 100);
+  await entered.promise;
+  await assert.rejects(
+    () => cancelGate(f.deps as any, f.slots, "s1", "pre-merge", "Beto", 101),
+    (error) => code(error) === "GATE_ACTION_IN_PROGRESS",
+  );
+  heads.resolve([{ repo: "api", sha: SHA, dirty: false }]);
+  await passing;
+  assert.equal(f.states.get("s1:pre-merge")?.status, "passed");
+  assert.equal(f.states.get("s1:pre-merge")?.reason, "override manual");
 });
 
 test("passGate: pre-merge rechaza árbol sucio o HEADs ilegibles", async () => {
