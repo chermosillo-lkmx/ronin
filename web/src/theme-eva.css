@@ -1,0 +1,425 @@
+/* web/src/theme-eva.css — Tema EVA (opcional, apagado por defecto).
+
+   Reproduce el lenguaje visual de EVA-UI (https://www.ff.bio/ui/evangelion, licencia MIT), tema
+   "Original": vacío casi negro, ámbar MAGI, menta para lo nominal, bermellón para la alarma, azul
+   "Pattern Blue" como segunda serie; Barlow Condensed para rótulos, Share Tech Mono para lecturas,
+   League Gothic para cifras y Shippori Mincho para los kanji. Encima, lo que la app real no trae
+   y la pantalla de una consola de NERV sí: scanlines, rejilla hexagonal y franjas de peligro.
+
+   CÓMO FUNCIONA
+   - Todo cuelga de `:root[data-ronin-theme="eva"]` (ver ronin-theme.ts). Sin el atributo, este
+     archivo no aplica ni una regla: apagar el tema deja Ronin exactamente como estaba.
+   - Se importa el ÚLTIMO en main.tsx. Las reglas de tokens tienen especificidad (0,2,0), que ya
+     supera a `:root` y a `html[data-theme=…]` de styles.css/theme-bridge.css.
+   - Primero se re-apuntan TOKENS (Nocturne, los de styles.css y los de estado), que es lo que pinta
+     el 90 % de la app. Después van las reglas de forma: tipografía, bordes, decoración.
+   - Los kanji salen de `data-view` en .ronin-desktop (DesktopApp.tsx). La fuente Mincho está
+     recortada a esos caracteres: si añades un kanji nuevo, regenera el subset (ver
+     public/fonts/eva/README.md) o caerá en la fuente del sistema. */
+
+@font-face { font-family: "EVA Telop"; font-weight: 500; font-display: swap; src: url("/fonts/eva/barlow-condensed-500.woff2") format("woff2"); }
+@font-face { font-family: "EVA Telop"; font-weight: 700; font-display: swap; src: url("/fonts/eva/barlow-condensed-700.woff2") format("woff2"); }
+@font-face { font-family: "EVA Mono"; font-weight: 400; font-display: swap; src: url("/fonts/eva/share-tech-mono-400.ttf") format("truetype"); }
+@font-face { font-family: "EVA Display"; font-weight: 400; font-display: swap; src: url("/fonts/eva/league-gothic.woff2") format("woff2"); }
+@font-face { font-family: "EVA Mincho"; font-weight: 800; font-display: swap; src: url("/fonts/eva/shippori-mincho-b1-800.woff2") format("woff2"); }
+
+/* ═══ 1 · Tokens ═══════════════════════════════════════════════════════════════════════════ */
+:root[data-ronin-theme="eva"] {
+  color-scheme: dark;
+
+  /* Paleta EVA-UI Original, tal cual el template */
+  --eu-bg: #060405;
+  --eu-surface: #0b0607;
+  --eu-surface-2: #12090a;
+  --eu-accent: #f08724;
+  --eu-accent-ink: #060405;
+  --eu-border: rgba(240, 135, 36, 0.5);
+  --eu-border-soft: rgba(240, 135, 36, 0.24);
+  --eu-ink: #f4e8dc;
+  --eu-muted: rgba(244, 232, 220, 0.62);
+  --eu-mint: #5ee39b;
+  --eu-alert: #e31c18;
+  --eu-alert-text: #ff3a2e; /* el bermellón del template, un punto más claro para texto pequeño */
+  --eu-alert-lift: #4a0700;
+  --eu-blue: #4c96ff;
+  --eu-yellow: #ffd23f; /* franjas de peligro y "requiere decisión" */
+  --eu-glow: 0 0 12px rgba(240, 135, 36, 0.42);
+  --eu-alert-glow: 0 0 14px rgba(227, 28, 24, 0.55);
+  --eu-text-glow: 0 0 8px rgba(240, 135, 36, 0.55);
+  --eu-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --eu-beat: 500ms; /* el compás de alarma del template: todo parpadeo va a 1 o 2 beats */
+
+  --eva-telop: "EVA Telop", "Barlow Condensed", "Arial Narrow", sans-serif;
+  --eva-mono: "EVA Mono", "Share Tech Mono", ui-monospace, monospace;
+  --eva-display: "EVA Display", "League Gothic", Impact, sans-serif;
+  --eva-mincho: "EVA Mincho", "Hiragino Mincho ProN", serif;
+
+  --eva-hazard: repeating-linear-gradient(-45deg, var(--eu-accent) 0 8px, var(--eu-bg) 8px 16px);
+  --eva-hazard-alert: repeating-linear-gradient(-45deg, var(--eu-alert) 0 8px, var(--eu-bg) 8px 16px);
+  --eva-hazard-yellow: repeating-linear-gradient(-45deg, var(--eu-yellow) 0 8px, var(--eu-bg) 8px 16px);
+  --eva-hex: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='48' viewBox='0 0 28 48'%3E%3Cpath d='M14 0 28 8v16L14 32 0 24V8zM14 32v16' fill='none' stroke='%23f08724' stroke-opacity='.075'/%3E%3C/svg%3E");
+
+  /* Nocturne → EVA */
+  --color-bg: var(--eu-bg);
+  --color-surface: var(--eu-surface);
+  --color-text: var(--eu-ink);
+  --color-accent: var(--eu-accent);
+  --color-accent-2: var(--eu-blue);
+  --color-divider: var(--eu-border-soft);
+
+  --color-neutral-100: #fff6ec;
+  --color-neutral-200: #f4e8dc;
+  --color-neutral-300: color-mix(in srgb, #f4e8dc 86%, #060405);
+  --color-neutral-400: color-mix(in srgb, #f4e8dc 74%, #060405);
+  --color-neutral-500: color-mix(in srgb, #f4e8dc 62%, #060405);
+  --color-neutral-600: color-mix(in srgb, #f4e8dc 48%, #060405);
+  --color-neutral-700: color-mix(in srgb, #f4e8dc 34%, #060405);
+  --color-neutral-800: color-mix(in srgb, #f08724 22%, #060405);
+  --color-neutral-900: var(--eu-surface-2);
+
+  --color-accent-100: #fff0e0;
+  --color-accent-200: #ffd3a6;
+  --color-accent-300: #ffb066;
+  --color-accent-400: #f89a45;
+  --color-accent-500: #f08724;
+  --color-accent-600: #c96c17;
+  --color-accent-700: #8f4c10;
+  --color-accent-800: #4d2a0b;
+  --color-accent-900: color-mix(in srgb, #f08724 13%, #060405);
+
+  --color-accent-2-400: #7cc0ff;
+  --color-accent-2-900: color-mix(in srgb, #4c96ff 14%, #060405);
+
+  --font-heading: var(--eva-telop);
+  --font-heading-weight: 700;
+  --font-body: var(--eva-mono);
+
+  --radius-sm: 0;
+  --radius-md: 0;
+  --radius-lg: 0;
+
+  --shadow-sm: 0 0 0 1px var(--eu-border-soft);
+  --shadow-md: 0 0 0 2px var(--eu-border), 0 6px 18px rgba(0, 0, 0, 0.7);
+  --shadow-lg: 0 0 0 2px var(--eu-accent), var(--eu-glow), 0 16px 40px rgba(0, 0, 0, 0.8);
+
+  /* Estados: menta nominal, azul en curso, amarillo de peligro, bermellón de alarma */
+  --status-ok: var(--eu-mint);
+  --status-ok-dim: #3a9c68;
+  --status-run: var(--eu-blue);
+  --status-warn: var(--eu-yellow);
+  --status-warn-tint: color-mix(in srgb, #ffd23f 14%, #060405);
+  --status-fail: var(--eu-alert-text);
+
+  /* Tokens de styles.css (tablero y reportes viejos) */
+  --term-bg: var(--eu-bg);
+  --term-ink: var(--eu-ink);
+  --accent: var(--eu-accent);
+  --accent-ink: var(--eu-accent-ink);
+  --accent-2: var(--eu-blue);
+  --bg: var(--eu-bg);
+  --panel: var(--eu-surface);
+  --panel-2: var(--eu-surface-2);
+  --surface: var(--eu-surface);
+  --surface-2: var(--eu-surface-2);
+  --line: var(--eu-border-soft);
+  --line-2: var(--eu-border);
+  --ink: var(--eu-ink);
+  --ink-strong: #fff6ec;
+  --muted: var(--eu-muted);
+  --btn-bg: var(--eu-accent);
+  --btn-ink: var(--eu-accent-ink);
+  --ok: var(--eu-mint);
+  --warn: var(--eu-yellow);
+  --danger: var(--eu-alert-text);
+  --lkmx: var(--eu-accent);
+  --lkmx2: var(--eu-blue);
+}
+
+:root[data-ronin-theme="eva"] ::selection { background: var(--eu-accent); color: var(--eu-accent-ink); text-shadow: none; }
+
+/* ═══ 2 · Lienzo: vacío, rejilla hexagonal, scanlines y viñeta ═════════════════════════════ */
+:root[data-ronin-theme="eva"] body { background: var(--eu-bg); }
+:root[data-ronin-theme="eva"] .ronin-desktop {
+  position: relative;
+  font-family: var(--eva-mono);
+  -webkit-font-smoothing: antialiased;
+  scrollbar-color: var(--color-accent-700) var(--eu-bg);
+}
+:root[data-ronin-theme="eva"] .ronin-desktop::after {
+  /* CRT: una línea oscura cada 3 px más viñeta. pointer-events:none, no tapa clics ni selección. */
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  pointer-events: none;
+  background:
+    repeating-linear-gradient(to bottom, transparent 0 2px, rgba(0, 0, 0, 0.18) 2px 3px),
+    radial-gradient(ellipse at center, transparent 62%, rgba(0, 0, 0, 0.45) 100%);
+}
+:root[data-ronin-theme="eva"] .ronin-workspace {
+  background: var(--eva-hex) 0 0 / 28px 48px, var(--eu-bg);
+}
+
+/* Tipografía: lecturas en mono; rótulos en telop condensado, en mayúsculas y espaciados. */
+:root[data-ronin-theme="eva"] .ronin-desktop * { font-family: inherit; }
+:root[data-ronin-theme="eva"] .ronin-desktop :is(code, kbd, pre, samp, textarea, input, select, small, dd) { font-family: var(--eva-mono); }
+:root[data-ronin-theme="eva"] .ronin-desktop :is(h1, h2, h3, h4, h5, h6, th, label, legend, strong, b, .n-btn, .ronin-rail-button, .ronin-segment button, .ron-skills-tabs button, .wf-view-tabs button, .ronin-eyebrow, .ronin-section-label, .ronin-list-stat) {
+  font-family: var(--eva-telop);
+}
+:root[data-ronin-theme="eva"] .ronin-desktop :is(h1, h2, h3, h4, th, legend, .ronin-eyebrow, .ronin-section-label, .ronin-list-stat) {
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+:root[data-ronin-theme="eva"] .ronin-desktop :is(h1, h2) { color: var(--eu-accent); text-shadow: var(--eu-text-glow); }
+:root[data-ronin-theme="eva"] .ronin-desktop :is(.ronin-eyebrow, .ronin-section-label, .ronin-list-stat) { color: var(--eu-accent); font-size: 11px; }
+:root[data-ronin-theme="eva"] .ronin-desktop .ronin-section-label:after { background: var(--eu-border); }
+
+/* Nada redondo en una consola de NERV. */
+:root[data-ronin-theme="eva"] .ronin-desktop *,
+:root[data-ronin-theme="eva"] .ronin-desktop *::before,
+:root[data-ronin-theme="eva"] .ronin-desktop *::after { border-radius: 0 !important; }
+
+/* ═══ 3 · Armazón: riel, lista de contexto, inspector, barra de estado ═════════════════════ */
+:root[data-ronin-theme="eva"] .ronin-rail { border-right: 2px solid var(--eu-border); gap: 6px; }
+:root[data-ronin-theme="eva"] .ronin-rail-button {
+  border: 1.5px solid transparent;
+  color: var(--color-neutral-500);
+  transition: color 100ms var(--eu-ease-out), border-color 100ms var(--eu-ease-out);
+}
+:root[data-ronin-theme="eva"] .ronin-rail-button:hover:not(:disabled) { border-color: var(--eu-border); background: transparent; color: var(--eu-accent); }
+:root[data-ronin-theme="eva"] .ronin-rail-button.active { border-color: var(--eu-accent); background: var(--eu-accent); color: var(--eu-accent-ink); box-shadow: var(--eu-glow); }
+:root[data-ronin-theme="eva"] .ronin-rail-badge { color: var(--eu-accent-ink); background: var(--eu-accent); font-family: var(--eva-mono); }
+
+:root[data-ronin-theme="eva"] .ronin-context-list { border-right: 2px solid var(--eu-border); }
+:root[data-ronin-theme="eva"] .ronin-context-head { border-bottom: 1px solid var(--eu-border); }
+:root[data-ronin-theme="eva"] .ronin-search { border: 1.5px solid var(--eu-border-soft); background: var(--eu-bg); }
+:root[data-ronin-theme="eva"] .ronin-search:focus-within { border-color: var(--eu-accent); box-shadow: var(--eu-glow); }
+:root[data-ronin-theme="eva"] .ronin-add { border-width: 2px; font-family: var(--eva-telop); font-weight: 700; }
+:root[data-ronin-theme="eva"] .ronin-add:hover { background: var(--eu-accent); color: var(--eu-accent-ink); box-shadow: var(--eu-glow); }
+
+:root[data-ronin-theme="eva"] .ronin-session-row { border-left: 3px solid transparent; }
+:root[data-ronin-theme="eva"] .ronin-session-row:hover { background: var(--eu-surface-2); border-left-color: var(--eu-border); }
+:root[data-ronin-theme="eva"] .ronin-session-row.selected { background: var(--color-accent-900); border-left-color: var(--eu-accent); box-shadow: inset 0 0 0 1px var(--eu-border-soft); }
+:root[data-ronin-theme="eva"] .ronin-session-row.selected .ronin-session-top code { color: var(--eu-accent); text-shadow: var(--eu-text-glow); }
+:root[data-ronin-theme="eva"] .ronin-session-top i { transform: none; clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%); width: 9px; height: 8px; }
+:root[data-ronin-theme="eva"] .ronin-session-row.foreign .ronin-session-top i { border: 0; background: var(--color-neutral-700); }
+
+/* Requiere tu decisión: amarillo de peligro, parpadeo al compás de alarma del template */
+:root[data-ronin-theme="eva"] .ronin-session-top i.attn-decision,
+:root[data-ronin-theme="eva"] .ronin-session-row.foreign .ronin-session-top i.attn-decision {
+  background: var(--eu-yellow);
+  box-shadow: 0 0 10px rgba(255, 210, 63, 0.7);
+  animation: eva-blink calc(var(--eu-beat) * 2) steps(1, end) infinite;
+}
+:root[data-ronin-theme="eva"] .ronin-attention-badge,
+:root[data-ronin-theme="eva"] .ronin-attention-count { color: var(--eu-yellow); font-family: var(--eva-telop); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
+@keyframes eva-blink { 50% { opacity: 0.25; } }
+
+:root[data-ronin-theme="eva"] .ronin-inspector { border-left: 2px solid var(--eu-border); }
+:root[data-ronin-theme="eva"] .ronin-inspector h2 { font-size: 18px; }
+:root[data-ronin-theme="eva"] .ronin-inspector dt { color: var(--eu-accent); font-family: var(--eva-telop); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+:root[data-ronin-theme="eva"] .ronin-inspector dl { border-top: 1px solid var(--eu-border-soft); padding-top: 10px; }
+
+:root[data-ronin-theme="eva"] .ronin-statusbar {
+  height: 30px;
+  flex-basis: 30px;
+  border-top: 2px solid var(--eu-accent);
+  box-shadow: 0 -4px 14px rgba(240, 135, 36, 0.14);
+}
+:root[data-ronin-theme="eva"] .ronin-statusbar strong { color: var(--eu-accent); font-size: 15px; letter-spacing: 0.12em; text-transform: uppercase; text-shadow: var(--eu-text-glow); }
+:root[data-ronin-theme="eva"] .ronin-statusbar strong::after {
+  content: "司令部";
+  display: inline-block;
+  margin-left: 8px;
+  color: var(--eu-ink);
+  font: 800 13px/1 var(--eva-mincho);
+  letter-spacing: 0;
+  transform: scaleX(0.78);
+  transform-origin: left center;
+  text-shadow: none;
+}
+:root[data-ronin-theme="eva"] .ronin-mark {
+  width: 12px;
+  height: 12px;
+  transform: none;
+  clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%);
+  box-shadow: var(--eu-glow);
+}
+:root[data-ronin-theme="eva"] .ronin-title-workflow { color: var(--eu-accent); }
+:root[data-ronin-theme="eva"] .ronin-health { border: 1.5px solid var(--eu-mint); color: var(--eu-mint); font-family: var(--eva-telop); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+:root[data-ronin-theme="eva"] .ronin-health.error {
+  border-color: var(--eu-alert);
+  color: #fff;
+  background: var(--eu-alert);
+  box-shadow: var(--eu-alert-glow);
+  animation: eva-blink calc(var(--eu-beat) * 2) steps(1, end) infinite;
+}
+
+/* ═══ 4 · Cabecera de vista con kanji ══════════════════════════════════════════════════════ */
+:root[data-ronin-theme="eva"] .ronin-view-header {
+  position: relative;
+  min-height: 64px;
+  border-bottom: 2px solid var(--eu-border);
+  background: linear-gradient(to bottom, var(--eu-surface), transparent);
+}
+:root[data-ronin-theme="eva"] .ronin-view-header::after {
+  /* franja de peligro al pie de la cabecera, como las barras de aviso del template */
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: -2px;
+  width: 112px;
+  height: 6px;
+  background: var(--eva-hazard);
+}
+:root[data-ronin-theme="eva"] .ronin-view-header > div { min-width: 0; }
+:root[data-ronin-theme="eva"] .ronin-view-header h1 { overflow: hidden; font-size: 24px; line-height: 1.1; text-overflow: ellipsis; white-space: nowrap; }
+:root[data-ronin-theme="eva"] .ronin-context-head :is(h1, h2) { margin: 4px 0 6px; font-size: 20px; line-height: 1.05; }
+:root[data-ronin-theme="eva"] .ronin-view-header p { color: var(--eu-muted); font-size: 11.5px; letter-spacing: 0.02em; }
+:root[data-ronin-theme="eva"] .ronin-desktop[data-view] :is(.ronin-view-header h1, .ron-tests-head .ron-pf-title)::before {
+  display: inline-block;
+  margin-right: 12px;
+  color: var(--eu-ink);
+  font: 800 26px/1 var(--eva-mincho);
+  letter-spacing: 0;
+  text-shadow: none;
+  transform: scaleX(0.78);
+  transform-origin: left center;
+  vertical-align: -1px;
+}
+:root[data-ronin-theme="eva"] .ronin-desktop[data-view="sessions"] :is(.ronin-view-header h1, .ron-tests-head .ron-pf-title)::before { content: "作戦指揮"; margin-right: -2px; }
+:root[data-ronin-theme="eva"] .ronin-desktop[data-view="terminals"] :is(.ronin-view-header h1, .ron-tests-head .ron-pf-title)::before { content: "端末接続"; margin-right: -2px; }
+:root[data-ronin-theme="eva"] .ronin-desktop[data-view="workflows"] :is(.ronin-view-header h1, .ron-tests-head .ron-pf-title)::before { content: "工程管理"; margin-right: -2px; }
+:root[data-ronin-theme="eva"] .ronin-desktop[data-view="tests"] :is(.ronin-view-header h1, .ron-tests-head .ron-pf-title)::before { content: "試験記録"; margin-right: -2px; }
+:root[data-ronin-theme="eva"] .ronin-desktop[data-view="perf"] :is(.ronin-view-header h1, .ron-tests-head .ron-pf-title)::before { content: "性能監視"; margin-right: -2px; }
+:root[data-ronin-theme="eva"] .ronin-desktop[data-view="gates"] :is(.ronin-view-header h1, .ron-tests-head .ron-pf-title)::before { content: "関門審査"; margin-right: -2px; }
+:root[data-ronin-theme="eva"] .ronin-desktop[data-view="skills"] :is(.ronin-view-header h1, .ron-tests-head .ron-pf-title)::before { content: "技能体系"; margin-right: -2px; }
+:root[data-ronin-theme="eva"] .ronin-desktop[data-view="telegram"] :is(.ronin-view-header h1, .ron-tests-head .ron-pf-title)::before { content: "通信回線"; margin-right: -2px; }
+:root[data-ronin-theme="eva"] .ronin-desktop[data-view="settings"] :is(.ronin-view-header h1, .ron-tests-head .ron-pf-title)::before { content: "環境設定"; margin-right: -2px; }
+
+:root[data-ronin-theme="eva"] .ronin-stepper { border-bottom: 1px solid var(--eu-border-soft); font-family: var(--eva-telop); font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; }
+:root[data-ronin-theme="eva"] .ronin-stepper span:first-child { color: var(--eu-accent); }
+
+/* Pruebas, Performance y Gates tienen su propia cabecera */
+:root[data-ronin-theme="eva"] .ron-tests-head { position: relative; padding-bottom: 12px; border-bottom: 2px solid var(--eu-border); }
+:root[data-ronin-theme="eva"] .ron-tests-head::after { content: ""; position: absolute; right: 0; bottom: -2px; width: 112px; height: 6px; background: var(--eva-hazard); }
+:root[data-ronin-theme="eva"] .ron-tests-head .ron-pf-title { font-size: 26px; line-height: 1; }
+:root[data-ronin-theme="eva"] :is(.ron-tests-section-head, .ron-perf-card-head) :is(h2, h3, h4, strong, b) { color: var(--eu-accent); font-family: var(--eva-telop); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+
+/* ═══ 5 · Controles ════════════════════════════════════════════════════════════════════════ */
+:root[data-ronin-theme="eva"] .n-btn {
+  white-space: nowrap;
+  border-width: 2px;
+  border-color: var(--eu-border);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  transition: transform 100ms var(--eu-ease-out), box-shadow 100ms var(--eu-ease-out);
+}
+:root[data-ronin-theme="eva"] .n-btn:not(:disabled):active { transform: scale(0.97); }
+:root[data-ronin-theme="eva"] .n-btn-primary { border-color: var(--eu-accent); background: var(--eu-accent); color: var(--eu-accent-ink); box-shadow: var(--eu-glow); }
+:root[data-ronin-theme="eva"] .n-btn-primary:hover:not(:disabled) { background: var(--color-accent-400); }
+:root[data-ronin-theme="eva"] .n-btn-secondary { border-color: var(--eu-accent); color: var(--eu-accent); background: var(--eu-surface); }
+:root[data-ronin-theme="eva"] .n-btn-secondary:hover:not(:disabled) { background: var(--color-accent-900); }
+:root[data-ronin-theme="eva"] .n-btn-danger { border-color: var(--eu-alert); background: var(--eu-alert); color: var(--eu-alert-lift); box-shadow: var(--eu-alert-glow); }
+:root[data-ronin-theme="eva"] .n-btn-danger:hover:not(:disabled) { background: #ff2218; }
+:root[data-ronin-theme="eva"] .n-btn-ghost { border-color: transparent; }
+
+:root[data-ronin-theme="eva"] :is(.ronin-segment, .ron-perf-seg) { width: fit-content; border: 1.5px solid var(--eu-accent); }
+:root[data-ronin-theme="eva"] .ron-perf-seg button { border-left: 1px solid var(--eu-border); color: var(--eu-accent); font-family: var(--eva-telop); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+:root[data-ronin-theme="eva"] .ron-perf-seg button:first-child { border-left: 0; }
+:root[data-ronin-theme="eva"] .ron-perf-seg button.active { color: var(--eu-accent-ink); background: var(--eu-accent); }
+/* Botones sin clase (pies de editor): marco ámbar como los secundarios */
+:root[data-ronin-theme="eva"] .ronin-desktop button:not([class]) { padding: 5px 12px; border: 2px solid var(--eu-accent); color: var(--eu-accent); background: var(--eu-surface); font-family: var(--eva-telop); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; cursor: pointer; }
+:root[data-ronin-theme="eva"] .ronin-desktop button:not([class]):hover:not(:disabled) { background: var(--color-accent-900); }
+:root[data-ronin-theme="eva"] .ronin-desktop button:not([class]):disabled { opacity: 0.36; cursor: not-allowed; }
+:root[data-ronin-theme="eva"] .ronin-segment button { border-left-color: var(--eu-border); color: var(--eu-accent); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+:root[data-ronin-theme="eva"] .ronin-segment button.active { color: var(--eu-accent-ink); background: var(--eu-accent); box-shadow: var(--eu-glow); }
+:root[data-ronin-theme="eva"] .ron-skills-tabs button { border: 1.5px solid var(--eu-border-soft); color: var(--eu-accent); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+:root[data-ronin-theme="eva"] .ron-skills-tabs button.on { border-color: var(--eu-accent); color: var(--eu-accent-ink); background: var(--eu-accent); }
+
+:root[data-ronin-theme="eva"] .ronin-desktop :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea) {
+  border: 1.5px solid var(--eu-border-soft);
+  background-color: var(--eu-bg);
+  color: var(--eu-ink);
+  caret-color: var(--eu-accent);
+}
+:root[data-ronin-theme="eva"] .ronin-desktop :is(input, select, textarea):focus { outline: none; border-color: var(--eu-accent); box-shadow: var(--eu-glow); }
+:root[data-ronin-theme="eva"] .ronin-desktop :is(input[type="checkbox"], input[type="radio"]) { accent-color: var(--eu-accent); }
+:root[data-ronin-theme="eva"] .ronin-desktop :focus-visible { outline: 2px solid var(--eu-accent); outline-offset: 1px; }
+:root[data-ronin-theme="eva"] .ronin-desktop ::placeholder { color: var(--color-neutral-700); text-transform: uppercase; letter-spacing: 0.06em; }
+
+/* ═══ 6 · Listas, tarjetas, tablas ═════════════════════════════════════════════════════════ */
+:root[data-ronin-theme="eva"] :is(.ronin-pane-list, .ronin-skill-list) button:is(:hover, .chosen, .selected) { border-color: var(--eu-accent); background: var(--color-accent-900); }
+:root[data-ronin-theme="eva"] .ron-pane-engine b { color: var(--eu-accent); }
+:root[data-ronin-theme="eva"] .ron-pane-role { border-color: var(--eu-accent); color: var(--eu-accent); font-family: var(--eva-telop); font-weight: 700; letter-spacing: 0.08em; }
+
+:root[data-ronin-theme="eva"] :is(.ronin-terminal-stage, .ronin-terminal-cell) > header {
+  border-bottom: 1.5px solid var(--eu-border);
+  color: var(--eu-accent);
+  font-family: var(--eva-telop);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+:root[data-ronin-theme="eva"] .ronin-terminal-grid { gap: 2px; background: var(--eu-border); }
+:root[data-ronin-theme="eva"] .ronin-session-ttyd { background: var(--eu-bg); }
+
+:root[data-ronin-theme="eva"] :is(.card, .ron-cfg-section, .ron-perf-card, .ron-tests-matrix-card, .ron-gates-section, .ron-tests-heatmap) {
+  border: 2px solid var(--eu-border);
+  background: var(--eu-surface);
+  box-shadow: none;
+}
+:root[data-ronin-theme="eva"] .ron-cfg-engine { border: 1.5px solid var(--eu-border-soft); background: var(--eu-bg); }
+:root[data-ronin-theme="eva"] .ron-cfg-engine.selected { border-color: var(--eu-accent); background: var(--color-accent-900); box-shadow: var(--eu-glow); }
+
+:root[data-ronin-theme="eva"] .ronin-desktop table { border-collapse: collapse; }
+:root[data-ronin-theme="eva"] .ronin-desktop th { color: var(--eu-accent); font-size: 11px; border-bottom: 1.5px solid var(--eu-border); }
+:root[data-ronin-theme="eva"] .ronin-desktop td { border-bottom: 1px solid var(--eu-border-soft); }
+:root[data-ronin-theme="eva"] .ronin-desktop tbody tr:hover td { background: var(--eu-surface-2); }
+
+/* Cifras grandes del tablero de rendimiento: los dígitos de display del template */
+:root[data-ronin-theme="eva"] .ron-perf-kpis dt { color: var(--eu-accent); font-family: var(--eva-telop); font-weight: 700; letter-spacing: 0.1em; }
+:root[data-ronin-theme="eva"] .ron-perf-kpis dd { font-family: var(--eva-display); font-size: 30px; line-height: 1; letter-spacing: 0.03em; color: var(--eu-ink); }
+
+/* Grafo de flujo: nodos como placas de control, sin esquinas redondeadas */
+:root[data-ronin-theme="eva"] .wf-graph-node > rect, :root[data-ronin-theme="eva"] .wf-graph-node .ron-exec-badge { rx: 0; ry: 0; }
+:root[data-ronin-theme="eva"] .wf-graph-node > rect { fill: var(--eu-surface); stroke: var(--eu-border); stroke-width: 2; }
+:root[data-ronin-theme="eva"] .wf-graph-node-impl > rect { stroke: var(--eu-accent); filter: drop-shadow(0 0 6px rgba(240, 135, 36, 0.45)); }
+:root[data-ronin-theme="eva"] .wf-graph-node .ron-exec-graph-title { fill: var(--eu-accent); font-family: var(--eva-telop); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+
+/* Lienzo de flujos: retícula ámbar en lugar de puntos */
+:root[data-ronin-theme="eva"] .ronin-workflow-canvas.graph {
+  background-image:
+    linear-gradient(var(--eu-border-soft) 1px, transparent 1px),
+    linear-gradient(90deg, var(--eu-border-soft) 1px, transparent 1px);
+  background-size: 44px 44px;
+}
+
+/* Editores de texto con fondo fijo */
+:root[data-ronin-theme="eva"] :is(.ronin-skill-editor textarea, .ron-skill-raw, .ron-skill-diff) { background: var(--eu-bg); border-color: var(--eu-border-soft); }
+
+/* Errores: placa bermellón con franja de peligro */
+:root[data-ronin-theme="eva"] .ronin-view-error code { border-left: 6px solid var(--eu-alert); background: color-mix(in srgb, var(--eu-alert) 12%, var(--eu-bg)); }
+:root[data-ronin-theme="eva"] .ronin-view-error h2 { color: var(--eu-alert-text); text-shadow: var(--eu-alert-glow); }
+
+/* ═══ 7 · Modales: marco ámbar con franja de peligro arriba ═════════════════════════════════ */
+:root[data-ronin-theme="eva"] :is(.ronin-modal-backdrop, .ronin-inline-modal, .ron-cfg-backdrop, .ron-modal-backdrop) { background: rgba(6, 4, 5, 0.78); }
+:root[data-ronin-theme="eva"] :is(.ronin-new-session, .ronin-inline-modal > div, .ronin-stage-modal, .ron-cfg-dialog, .ron-modal, .ron-gates-dialog, .dialog) {
+  border: 2px solid var(--eu-accent);
+  padding-top: 26px;
+  background: var(--eva-hazard) top / 100% 8px no-repeat, var(--eu-surface);
+  box-shadow: var(--eu-glow), 0 24px 60px rgba(0, 0, 0, 0.85);
+}
+
+/* ═══ 8 · Barras de desplazamiento ═════════════════════════════════════════════════════════ */
+:root[data-ronin-theme="eva"] .ronin-desktop ::-webkit-scrollbar { width: 10px; height: 10px; }
+:root[data-ronin-theme="eva"] .ronin-desktop ::-webkit-scrollbar-track { background: var(--eu-bg); }
+:root[data-ronin-theme="eva"] .ronin-desktop ::-webkit-scrollbar-thumb { background: var(--color-accent-800); border: 2px solid var(--eu-bg); }
+:root[data-ronin-theme="eva"] .ronin-desktop ::-webkit-scrollbar-thumb:hover { background: var(--eu-accent); }
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-ronin-theme="eva"] .ronin-desktop * { animation: none !important; transition: none !important; }
+}

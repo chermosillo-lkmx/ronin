@@ -73,3 +73,10 @@ test("SettingsScreen muestra el interruptor Aprender skills de cada repo junto a
   assert.equal((html.match(/🧩 Aprender skills/g) ?? []).length, 2);
   assert.match(html, /🧠 Memoria · 1 pendiente<\/summary>[\s\S]*🧩 Aprender skills/);
 });
+
+test("SettingsScreen ofrece el tema EVA y marca Nocturne mientras está apagado", () => {
+  const html = renderToString(createElement(SettingsScreen, { initial: FIXTURE }));
+  assert.match(html, /Apariencia/);
+  assert.match(html, /role="radio" aria-checked="true"[^>]*>Nocturne</);
+  assert.match(html, /role="radio" aria-checked="false"[^>]*>EVA · MAGI</);
+});

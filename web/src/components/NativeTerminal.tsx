@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { readRoninTheme, terminalThemeFor, useRoninTheme } from "../ronin-theme";
 import { FitAddon } from "xterm-addon-fit";
 import { Terminal } from "xterm";
 import "xterm/css/xterm.css";
@@ -16,6 +17,10 @@ export interface NativeTerminalProps {
 
 export function NativeTerminal({ session, paneId, className = "" }: NativeTerminalProps) {
   const hostRef = useRef<HTMLDivElement>(null);
+  const terminalRef = useRef<Terminal | null>(null);
+  const [theme] = useRoninTheme();
+  // El tema puede cambiar con la terminal abierta: se repinta sin reconectar.
+  useEffect(() => { if (terminalRef.current) terminalRef.current.options.theme = terminalThemeFor(theme); }, [theme]);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -25,21 +30,18 @@ export function NativeTerminal({ session, paneId, className = "" }: NativeTermin
       convertEol: true,
       cursorBlink: false,
       scrollback: 5_000,
-      theme: {
-        background: "#0d1117",
-        foreground: "#d7dee8",
-        cursor: "#7ee787",
-      },
+      theme: terminalThemeFor(readRoninTheme()),
     });
     const fit = new FitAddon();
     terminal.loadAddon(fit);
     terminal.open(host);
+    terminalRef.current = terminal;
     fit.fit();
 
     const bridge = window.roninDesktop?.terminal;
     if (!bridge) {
       terminal.write("\r\nRonin: la terminal nativa sólo está disponible en Electron.\r\n");
-      return () => terminal.dispose();
+      return () => { if (terminalRef.current === terminal) terminalRef.current = null; terminal.dispose(); };
     }
 
     const connection = connectNativeTerminal(
@@ -80,6 +82,7 @@ export function NativeTerminal({ session, paneId, className = "" }: NativeTermin
       window.removeEventListener("resize", resize);
       dataSubscription.dispose();
       void connection.close();
+      if (terminalRef.current === terminal) terminalRef.current = null;
       terminal.dispose();
     };
   }, [paneId, session]);

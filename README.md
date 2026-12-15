@@ -29,6 +29,8 @@
   lento que el periodo anterior.
 - **Telegram**: lanzar sesiones y responder a los agentes desde un grupo con un tema por repo.
 - Aplicación de escritorio (Electron) empaquetable para macOS, Windows y Linux.
+- **Tema EVA** (opcional, en Configuración → Apariencia): toda la app como una consola MAGI de NERV,
+  inspirada en [EVA-UI](https://www.ff.bio/ui/evangelion) (MIT). Apagado por defecto; se recuerda por equipo.
 
 ### Nueva sesión con petición
 
