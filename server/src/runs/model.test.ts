@@ -187,3 +187,29 @@ test("OUTCOME_LABEL: una etiqueta por desenlace", () => {
   assert.deepEqual(Object.keys(OUTCOME_LABEL).sort(), ["blocked", "closed-unfinished", "delivered", "delivered-intervention", "done-no-pr", "running"]);
   assert.equal(OUTCOME_LABEL.blocked, "Bloqueado en");
 });
+
+test("un agotamiento previo no se olvida: fail 2/2 → fail 1 → pass con PR es intervención", () => {
+  const evs: RunEvent[] = SYN_MERGE_RETRY.filter((e) => e.type !== "gate").map((e) => ({ ...e, session: "syn-sticky" }) as RunEvent);
+  const g = (min: number, status: string, attempts: number): RunEvent => ({
+    t: 1, type: "gate", session: "syn-sticky", stage: "security", status, attempts, ran: true, endedAt: Date.UTC(2026, 11, 1, 15, min),
+  });
+  evs.push(g(11, "failed", 2), g(12, "pending", 1), g(13, "passed", 1));
+  const r = run(evs, "syn-sticky");
+  assert.deepEqual(results(stage(r, "security")), ["fail", "fail", "pass"]);
+  assert.equal(stage(r, "security").state, "passed");
+  assert.equal(r.outcome, "delivered-intervention");
+});
+
+test("uncertain: sólo en corridas sin foto, para etapas posteriores que el diario no menciona", () => {
+  const sec = run(SEC_G01_G02, "cowork-pw-sec-g01-g02", PW_STAGES);
+  for (const k of ["race", "deps", "claude-security", "pre-merge", "pr", "browser", "done"]) {
+    assert.equal(stage(sec, k).uncertain, true, k);
+    assert.equal(stage(sec, k).state, "not-reached", k);
+  }
+  for (const k of ["planning", "implementing", "tests", "wcag", "security"]) assert.equal(stage(sec, k).uncertain, undefined, k);
+  const wizard = run(WIZARD_ACTIONS, "cowork-pw-wizard-actions", PW_STAGES);
+  assert.ok(wizard.stages.every((s) => s.uncertain === undefined));
+  const snapshot = run(SYN_MERGE_RETRY, "syn-merge");
+  assert.equal(stage(snapshot, "security").state, "not-reached");
+  assert.ok(snapshot.stages.every((s) => s.uncertain === undefined));
+});

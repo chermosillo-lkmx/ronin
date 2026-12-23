@@ -15,7 +15,14 @@ export interface StageMeta { key: string; label: string; executor?: string; gate
 export type AttemptResult = "pass" | "fail" | "technical" | "cached" | "override" | "no-gate";
 export interface GateAttempt { result: AttemptResult; at: number; durationMs?: number; verdict?: string; reason?: string; by?: string }
 export type StageState = "passed" | "failed" | "blocked" | "reached" | "not-reached";
-export interface RunStage extends StageMeta { firstAt?: number; lastAt?: number; state: StageState; attempts: GateAttempt[] }
+export interface RunStage extends StageMeta {
+  firstAt?: number;
+  lastAt?: number;
+  state: StageState;
+  attempts: GateAttempt[];
+  /** Corrida sin foto: etapa actual posterior a la más lejana alcanzada que el diario no menciona; quizá no existía. */
+  uncertain?: true;
+}
 export type RunOutcome = "delivered" | "delivered-intervention" | "blocked" | "done-no-pr" | "running" | "closed-unfinished";
 export interface Delivery { prs: string[]; summary?: string; at: number }
 export interface RunSummary {
@@ -77,15 +84,21 @@ function classify(g: RunGateEvent): Classified | null {
   return null; // pending sin intentos ni razón: el gate sólo se armó
 }
 
-/** Bloqueo: el último fallo agotó los reintentos y nada pasó después. */
+/**
+ * Bloqueo: el último fallo agotó los reintentos y nada pasó después. Recuperado: algo pasó después
+ * de CUALQUIER agotamiento previo, aunque entre medias hubiera fallos con el contador reiniciado.
+ */
 function gateBlocking(items: Classified[], maxRetries: number): { blocked: boolean; recovered: boolean } {
   let exhausted = false;
+  let everExhausted = false;
   let recovered = false;
   for (const { attempt, count } of items) {
-    if (attempt.result === "fail") exhausted = count >= maxRetries;
-    else if (PASSING.includes(attempt.result) && exhausted) {
+    if (attempt.result === "fail") {
+      exhausted = count >= maxRetries;
+      everExhausted ||= exhausted;
+    } else if (PASSING.includes(attempt.result)) {
       exhausted = false;
-      recovered = true;
+      if (everExhausted) recovered = true;
     }
   }
   return { blocked: exhausted, recovered };
@@ -105,13 +118,16 @@ function dedupe<T>(items: T[], key: (x: T) => string): T[] {
 /**
  * Etapas sin foto en el `launch`: las del workflow actual que aparecen en el diario, más las
  * posteriores a la más lejana que apareció (no se alcanzaron). Las intermedias que no aparecen
- * quizá no existían entonces: se omiten. Claves del diario ajenas a `current` van al final.
+ * quizá no existían entonces: se omiten; las posteriores que el diario no menciona van marcadas
+ * `uncertain`. Claves del diario ajenas a `current` van al final.
  */
-function legacyStages(journalKeys: string[], gateKeys: Set<string>, current: StageMeta[] | null | undefined): StageMeta[] {
+function legacyStages(journalKeys: string[], gateKeys: Set<string>, current: StageMeta[] | null | undefined): (StageMeta & { uncertain?: true })[] {
   const present = new Set(journalKeys);
   const cur = current ?? [];
   const furthest = cur.reduce((max, s, i) => (present.has(s.key) ? i : max), -1);
-  const known = cur.filter((s, i) => present.has(s.key) || (furthest >= 0 && i > furthest));
+  const known = cur
+    .filter((s, i) => present.has(s.key) || (furthest >= 0 && i > furthest))
+    .map((s) => (present.has(s.key) ? s : { ...s, uncertain: true as const }));
   const knownKeys = new Set(cur.map((s) => s.key));
   const extra = journalKeys.filter((k) => !knownKeys.has(k)).map((k) => ({ key: k, label: k, gate: gateKeys.has(k) }));
   return [...known, ...extra];
@@ -138,7 +154,7 @@ export function buildRun(events: RunEvent[], session: string, current?: StageMet
 
   const journalKeys = dedupe([...stageEvs.map((e) => e.stage), ...gateEvs.map((e) => e.stage)], (k) => k);
   const gateKeys = new Set(gateEvs.map((e) => e.stage));
-  const metas = launch.stages ?? legacyStages(journalKeys, gateKeys, current);
+  const metas: (StageMeta & { uncertain?: true })[] = launch.stages ?? legacyStages(journalKeys, gateKeys, current);
 
   const reachedIdx = metas.reduce((max, m, i) => (journalKeys.includes(m.key) ? i : max), -1);
   let blocked: StageMeta | undefined;
