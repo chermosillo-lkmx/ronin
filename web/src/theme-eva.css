@@ -397,6 +397,12 @@
     linear-gradient(90deg, var(--eu-border-soft) 1px, transparent 1px);
   background-size: 44px 44px;
 }
+/* Controles de zoom: placa cuadrada ámbar con dígitos mono */
+:root[data-ronin-theme="eva"] .wf-zoom-controls { border: 2px solid var(--eu-border); border-radius: 0; background: var(--eu-surface); box-shadow: none; }
+:root[data-ronin-theme="eva"] .wf-zoom-controls button { border-radius: 0; color: var(--eu-accent); font-family: var(--eva-mono); }
+:root[data-ronin-theme="eva"] .wf-zoom-controls button:hover, :root[data-ronin-theme="eva"] .wf-zoom-controls button:focus-visible { color: var(--eu-accent-ink); background: var(--eu-accent); }
+:root[data-ronin-theme="eva"] .wf-zoom-readout { color: var(--eu-ink); font-family: var(--eva-mono); }
+:root[data-ronin-theme="eva"] .wf-graph:focus-visible { outline-color: var(--eu-accent); }
 
 /* Editores de texto con fondo fijo */
 :root[data-ronin-theme="eva"] :is(.ronin-skill-editor textarea, .ron-skill-raw, .ron-skill-diff) { background: var(--eu-bg); border-color: var(--eu-border-soft); }

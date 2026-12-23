@@ -1,4 +1,6 @@
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { deriveGraph, type DraftGraphNode } from "./workflow-draft";
+import { STEP, fitViewport, isPanTarget, panBy, zoomAt, type Viewport } from "./graph-viewport";
 import type { WfStage } from "../types";
 import { GAP_X, NODE_H, NODE_W, ROW_Y, VERIFY_ROW_Y } from "./workflow-layout";
 
@@ -22,8 +24,11 @@ function executorBadge(n: DraftGraphNode): { initial: string; tone: string } {
 /**
  * T14: SVG rendering of the same three edge classes as the server's toGraph — the topological
  * order IS `stages`' array order, so layout is a single deterministic left-to-right row (the
- * synthetic "verify" node drops to a second row under its branch point). No drag/zoom; callers
- * opt into the small edit affordances through callbacks, while the default stays read-only.
+ * synthetic "verify" node drops to a second row under its branch point). Callers opt into the
+ * small edit affordances through callbacks, while the default stays read-only.
+ * Zoom/pan: everything drawn lives in the single `wf-graph-content` group, positioned with an SVG
+ * `transform` (CSP forbids inline styles). Ctrl/⌘+wheel (and trackpad pinch) zooms, plain wheel
+ * and background drags pan, and the controls/keys (+ − 0) step, fit and reset the scale.
  */
 export function WorkflowGraph({
   stages,
@@ -41,92 +46,217 @@ export function WorkflowGraph({
   const width = Math.max(mainKeys.length * (NODE_W + GAP_X), NODE_W);
   const hasVerify = graph.nodes.some((n) => n.key.startsWith("verify:"));
   const height = hasVerify ? VERIFY_ROW_Y + NODE_H + 16 : ROW_Y + NODE_H + 16;
+  const contentW = width + 16;
+
+  const frameRef = useRef<HTMLDivElement>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
+  const dragRef = useRef<{ id: number; x: number; y: number } | null>(null);
+  // Once the user zooms or pans, resizes stop re-fitting until the stage count changes or they press "fit".
+  const touchedRef = useRef(false);
+  const [viewport, setViewport] = useState<Viewport>({ scale: 1, tx: 0, ty: 0 });
+  const [frame, setFrame] = useState<{ w: number; h: number } | null>(null);
+  const [panning, setPanning] = useState(false);
+
+  useEffect(() => {
+    const el = frameRef.current;
+    if (!el) return;
+    const measure = () => setFrame((prev) => (prev && prev.w === el.clientWidth && prev.h === el.clientHeight ? prev : { w: el.clientWidth, h: el.clientHeight }));
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    touchedRef.current = false;
+  }, [stages.length]);
+
+  useEffect(() => {
+    if (!frame || frame.w <= 0 || frame.h <= 0 || touchedRef.current) return;
+    setViewport(fitViewport({ w: contentW, h: height }, frame));
+  }, [frame, contentW, height, stages.length]);
+
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    const onWheel = (event: WheelEvent) => {
+      const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? svg.clientHeight : 1;
+      const dx = event.deltaX * unit;
+      const dy = event.deltaY * unit;
+      if (event.ctrlKey || event.metaKey) {
+        event.preventDefault();
+        const rect = svg.getBoundingClientRect();
+        touchedRef.current = true;
+        setViewport((v) => zoomAt(v, Math.exp(-dy * 0.01), event.clientX - rect.left, event.clientY - rect.top));
+      } else if (dx !== 0 || dy !== 0) {
+        event.preventDefault();
+        touchedRef.current = true;
+        setViewport((v) => panBy(v, -dx, -dy));
+      }
+    };
+    svg.addEventListener("wheel", onWheel, { passive: false });
+    return () => svg.removeEventListener("wheel", onWheel);
+  }, []);
+
+  const center = () => {
+    const svg = svgRef.current;
+    return svg ? { x: svg.clientWidth / 2, y: svg.clientHeight / 2 } : { x: 0, y: 0 };
+  };
+  const zoomBy = (factor: number) => {
+    const c = center();
+    touchedRef.current = true;
+    setViewport((v) => zoomAt(v, factor, c.x, c.y));
+  };
+  const actualSize = () => {
+    const c = center();
+    touchedRef.current = true;
+    setViewport((v) => zoomAt(v, 1 / v.scale, c.x, c.y));
+  };
+  const fit = () => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    touchedRef.current = false;
+    setViewport(fitViewport({ w: contentW, h: height }, { w: svg.clientWidth, h: svg.clientHeight }));
+  };
+
+  const onPointerDown = (event: PointerEvent<SVGSVGElement>) => {
+    if (event.button !== 0 || !(event.target instanceof Element) || !isPanTarget(event.target)) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    dragRef.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    setPanning(true);
+  };
+  const onPointerMove = (event: PointerEvent<SVGSVGElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.id !== event.pointerId) return;
+    const dx = event.clientX - drag.x;
+    const dy = event.clientY - drag.y;
+    dragRef.current = { id: drag.id, x: event.clientX, y: event.clientY };
+    touchedRef.current = true;
+    setViewport((v) => panBy(v, dx, dy));
+  };
+  const endPan = (event: PointerEvent<SVGSVGElement>) => {
+    if (dragRef.current?.id !== event.pointerId) return;
+    dragRef.current = null;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+    setPanning(false);
+  };
+  const onKeyDown = (event: KeyboardEvent<SVGSVGElement>) => {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.key === "+" || event.key === "=") zoomBy(STEP);
+    else if (event.key === "-" || event.key === "_") zoomBy(1 / STEP);
+    else if (event.key === "0") actualSize();
+    else return;
+    event.preventDefault();
+  };
 
   return (
-    <svg className="wf-graph" viewBox={`0 0 ${width + 16} ${height}`} role="img" aria-label="grafo del workflow">
-      {graph.edges
-        .filter((e) => e.kind === "sequence")
-        .map((e, index) => {
-          const x1 = index * (NODE_W + GAP_X) + NODE_W;
-          const x2 = (index + 1) * (NODE_W + GAP_X);
-          const y = ROW_Y + NODE_H / 2;
-          return (
-            <g key={`seq-${e.from}-${e.to}-${index}`}>
-              <line className="wf-graph-edge" x1={x1} y1={y} x2={x2} y2={y} markerEnd="url(#wf-arrow)" />
-              {onInsertStage && (
-                <g className="wf-graph-add" role="button" tabIndex={0} aria-label={`Insertar etapa después de ${e.from}`} transform={`translate(${(x1 + x2) / 2}, ${y})`} onClick={() => onInsertStage(index + 1)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onInsertStage(index + 1); } }}>
-                  <circle r={11} />
-                  <text textAnchor="middle" y={5}>＋</text>
+    <div className="wf-graph-frame" ref={frameRef}>
+      <svg
+        ref={svgRef}
+        className={`wf-graph${panning ? " panning" : ""}`}
+        role="img"
+        aria-label="grafo del workflow"
+        tabIndex={0}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={endPan}
+        onPointerCancel={endPan}
+        onKeyDown={onKeyDown}
+      >
+        <g className="wf-graph-content" transform={`translate(${viewport.tx} ${viewport.ty}) scale(${viewport.scale})`}>
+          {graph.edges
+            .filter((e) => e.kind === "sequence")
+            .map((e, index) => {
+              const x1 = index * (NODE_W + GAP_X) + NODE_W;
+              const x2 = (index + 1) * (NODE_W + GAP_X);
+              const y = ROW_Y + NODE_H / 2;
+              return (
+                <g key={`seq-${e.from}-${e.to}-${index}`}>
+                  <line className="wf-graph-edge" x1={x1} y1={y} x2={x2} y2={y} markerEnd="url(#wf-arrow)" />
+                  {onInsertStage && (
+                    <g className="wf-graph-add" role="button" tabIndex={0} aria-label={`Insertar etapa después de ${e.from}`} transform={`translate(${(x1 + x2) / 2}, ${y})`} onClick={() => onInsertStage(index + 1)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onInsertStage(index + 1); } }}>
+                      <circle r={11} />
+                      <text textAnchor="middle" y={5}>＋</text>
+                    </g>
+                  )}
                 </g>
-              )}
+              );
+            })}
+          {graph.edges
+            .filter((e) => e.kind === "verify")
+            .map((e) => {
+              const verifyIndex = stages.findIndex((stage) => stage.key === e.from);
+              const verifyX = Math.max(verifyIndex, 0) * (NODE_W + GAP_X);
+              const x = verifyX + NODE_W / 2;
+              return (
+                <line
+                  key={`verify-${e.from}-${e.to}`}
+                  className="wf-graph-edge wf-graph-edge-verify"
+                  x1={x}
+                  y1={ROW_Y + NODE_H}
+                  x2={x}
+                  y2={VERIFY_ROW_Y}
+                  markerEnd="url(#wf-arrow)"
+                />
+              );
+            })}
+          <defs>
+            <marker id="wf-arrow" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto">
+              <path d="M0,0 L8,4 L0,8 Z" className="wf-graph-arrowhead" />
+            </marker>
+          </defs>
+          {graph.nodes
+            .filter((n) => !n.key.startsWith("verify:"))
+            .map((n, index) => (
+              <g key={`${n.key}-${index}`} data-stage-key={n.key} className={`wf-graph-node${n.role === "impl" ? " wf-graph-node-impl" : ""}${onStageClick ? " wf-graph-node-interactive" : ""}`} transform={`translate(${index * (NODE_W + GAP_X)}, ${ROW_Y})`} role={onStageClick ? "button" : undefined} tabIndex={onStageClick ? 0 : undefined} onClick={onStageClick ? () => onStageClick(index) : undefined} onKeyDown={onStageClick ? (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onStageClick(index); } } : undefined}>
+                <rect width={NODE_W} height={NODE_H} rx={8} />
+                <text className="ron-exec-graph-title" x={14} y={25}>
+                  {nodeLabel(n)}
+                </text>
+                <g transform="translate(14, 38)">
+                  <rect className={`ron-exec-badge ron-exec-badge-${executorBadge(n).tone}`} width={14} height={14} rx={3} />
+                  <text className="ron-exec-badge-letter" x={7} y={10.5} textAnchor="middle">{executorBadge(n).initial}</text>
+                </g>
+                <text className={`ron-exec-graph-text${n.executor ? "" : " ron-exec-graph-text-inherit"}`} x={34} y={49}>
+                  {executorText(n)}
+                </text>
+                {n.gate && (
+                  <title>etapa con verifyCmd (gate pass/fail)</title>
+                )}
+                {n.gate && <circle className="wf-graph-gate-dot" cx={NODE_W - 10} cy={10} r={4} />}
+              </g>
+            ))}
+          {onInsertStage && (
+            <g className="wf-graph-add wf-graph-add-final" role="button" tabIndex={0} aria-label="Agregar etapa al final" transform={`translate(${stages.length * (NODE_W + GAP_X) - GAP_X / 2}, ${ROW_Y + NODE_H / 2})`} onClick={() => onInsertStage(stages.length)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onInsertStage(stages.length); } }}>
+              <circle r={11} />
+              <text textAnchor="middle" y={5}>＋</text>
             </g>
-          );
-        })}
-      {graph.edges
-        .filter((e) => e.kind === "verify")
-        .map((e) => {
-          const verifyIndex = stages.findIndex((stage) => stage.key === e.from);
-          const verifyX = Math.max(verifyIndex, 0) * (NODE_W + GAP_X);
-          const x = verifyX + NODE_W / 2;
-          return (
-            <line
-              key={`verify-${e.from}-${e.to}`}
-              className="wf-graph-edge wf-graph-edge-verify"
-              x1={x}
-              y1={ROW_Y + NODE_H}
-              x2={x}
-              y2={VERIFY_ROW_Y}
-              markerEnd="url(#wf-arrow)"
-            />
-          );
-        })}
-      <defs>
-        <marker id="wf-arrow" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto">
-          <path d="M0,0 L8,4 L0,8 Z" className="wf-graph-arrowhead" />
-        </marker>
-      </defs>
-      {graph.nodes
-        .filter((n) => !n.key.startsWith("verify:"))
-        .map((n, index) => (
-          <g key={`${n.key}-${index}`} data-stage-key={n.key} className={`wf-graph-node${n.role === "impl" ? " wf-graph-node-impl" : ""}${onStageClick ? " wf-graph-node-interactive" : ""}`} transform={`translate(${index * (NODE_W + GAP_X)}, ${ROW_Y})`} role={onStageClick ? "button" : undefined} tabIndex={onStageClick ? 0 : undefined} onClick={onStageClick ? () => onStageClick(index) : undefined} onKeyDown={onStageClick ? (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onStageClick(index); } } : undefined}>
-            <rect width={NODE_W} height={NODE_H} rx={8} />
-            <text className="ron-exec-graph-title" x={14} y={25}>
-              {nodeLabel(n)}
-            </text>
-            <g transform="translate(14, 38)">
-              <rect className={`ron-exec-badge ron-exec-badge-${executorBadge(n).tone}`} width={14} height={14} rx={3} />
-              <text className="ron-exec-badge-letter" x={7} y={10.5} textAnchor="middle">{executorBadge(n).initial}</text>
-            </g>
-            <text className={`ron-exec-graph-text${n.executor ? "" : " ron-exec-graph-text-inherit"}`} x={34} y={49}>
-              {executorText(n)}
-            </text>
-            {n.gate && (
-              <title>etapa con verifyCmd (gate pass/fail)</title>
-            )}
-            {n.gate && <circle className="wf-graph-gate-dot" cx={NODE_W - 10} cy={10} r={4} />}
-          </g>
-        ))}
-      {onInsertStage && (
-        <g className="wf-graph-add wf-graph-add-final" role="button" tabIndex={0} aria-label="Agregar etapa al final" transform={`translate(${stages.length * (NODE_W + GAP_X) - GAP_X / 2}, ${ROW_Y + NODE_H / 2})`} onClick={() => onInsertStage(stages.length)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onInsertStage(stages.length); } }}>
-          <circle r={11} />
-          <text textAnchor="middle" y={5}>＋</text>
+          )}
+          {graph.nodes
+            .filter((n) => n.key.startsWith("verify:"))
+            .map((n) => (
+              <g key={n.key} data-stage-key={n.key} className="wf-graph-node wf-graph-node-verify" transform={`translate(${Math.max(stages.findIndex((stage) => n.key === `verify:${stage.key}`), 0) * (NODE_W + GAP_X)}, ${VERIFY_ROW_Y})`}>
+                <rect width={NODE_W} height={NODE_H} rx={8} />
+                <text className="ron-exec-graph-title" x={14} y={25}>
+                  {nodeLabel(n)}
+                </text>
+                <g transform="translate(14, 38)">
+                  <rect className={`ron-exec-badge ron-exec-badge-${executorBadge(n).tone}`} width={14} height={14} rx={3} />
+                  <text className="ron-exec-badge-letter" x={7} y={10.5} textAnchor="middle">{executorBadge(n).initial}</text>
+                </g>
+                <text className="ron-exec-graph-text ron-exec-graph-text-inherit" x={34} y={49}>{executorText(n)}</text>
+              </g>
+            ))}
         </g>
-      )}
-      {graph.nodes
-        .filter((n) => n.key.startsWith("verify:"))
-        .map((n) => (
-          <g key={n.key} data-stage-key={n.key} className="wf-graph-node wf-graph-node-verify" transform={`translate(${Math.max(stages.findIndex((stage) => n.key === `verify:${stage.key}`), 0) * (NODE_W + GAP_X)}, ${VERIFY_ROW_Y})`}>
-            <rect width={NODE_W} height={NODE_H} rx={8} />
-            <text className="ron-exec-graph-title" x={14} y={25}>
-              {nodeLabel(n)}
-            </text>
-            <g transform="translate(14, 38)">
-              <rect className={`ron-exec-badge ron-exec-badge-${executorBadge(n).tone}`} width={14} height={14} rx={3} />
-              <text className="ron-exec-badge-letter" x={7} y={10.5} textAnchor="middle">{executorBadge(n).initial}</text>
-            </g>
-            <text className="ron-exec-graph-text ron-exec-graph-text-inherit" x={34} y={49}>{executorText(n)}</text>
-          </g>
-        ))}
-    </svg>
+      </svg>
+      <div className="wf-zoom-controls" role="toolbar" aria-label="Zoom de la gráfica">
+        <button type="button" aria-label="Alejar" title="Alejar (−)" onClick={() => zoomBy(1 / STEP)}>−</button>
+        <span className="wf-zoom-readout" aria-live="polite">{Math.round(viewport.scale * 100) + " %"}</span>
+        <button type="button" aria-label="Acercar" title="Acercar (+)" onClick={() => zoomBy(STEP)}>+</button>
+        <button type="button" aria-label="Ajustar a la vista" title="Ajustar a la vista" onClick={fit}>⤢</button>
+        <button type="button" aria-label="Tamaño real" title="Tamaño real (0)" onClick={actualSize}>1:1</button>
+      </div>
+    </div>
   );
 }

@@ -161,7 +161,15 @@
 .wf-view-tabs { display: flex; gap: var(--space-2); margin-bottom: var(--space-3); }
 .wf-view-tab-active { color: var(--color-accent); border-color: var(--color-accent); }
 
-.wf-graph { width: 100%; max-width: 100%; height: auto; overflow: visible; }
+.wf-graph-frame { position: relative; width: 100%; height: 100%; min-height: 320px; overflow: hidden; }
+.wf-graph { display: block; width: 100%; height: 100%; overflow: hidden; cursor: grab; touch-action: none; user-select: none; }
+.wf-graph:focus { outline: none; }
+.wf-graph:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+.wf-graph.panning { cursor: grabbing; }
+.wf-zoom-controls { position: absolute; top: 10px; right: 10px; z-index: 1; display: flex; align-items: center; gap: 2px; padding: 3px; border: 1px solid var(--color-divider); border-radius: var(--radius-md); background: var(--color-surface); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25); }
+.wf-zoom-controls button { min-width: 26px; height: 24px; border: 0; border-radius: var(--radius-sm); padding: 0 6px; color: var(--color-neutral-300); background: transparent; font: 12px var(--font-body); cursor: pointer; }
+.wf-zoom-controls button:hover, .wf-zoom-controls button:focus-visible { color: var(--color-accent-200); background: var(--color-accent-900); }
+.wf-zoom-readout { min-width: 44px; color: var(--color-neutral-400); font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; text-align: center; font-variant-numeric: tabular-nums; }
 .wf-graph-node > rect { fill: var(--color-surface); stroke: var(--color-divider); stroke-width: 1.5; }
 .wf-graph-node-impl > rect { stroke: var(--color-accent); }
 .wf-graph-node-verify > rect { stroke-dasharray: 4 3; }

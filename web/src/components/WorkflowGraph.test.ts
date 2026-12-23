@@ -62,3 +62,12 @@ test("B3 v2: WorkflowGraph pinta dos nodos verify independientes", () => {
   assert.match(html, /data-stage-key="verify:tests"/);
   assert.equal(html.split("wf-graph-node-verify").length - 1, 2);
 });
+
+test("WorkflowGraph muestra controles de zoom y un contenido transformable sin estilos en línea", () => {
+  const html = renderToString(createElement(WorkflowGraph, { stages: STAGES, verifyAfter: ["impl"], onInsertStage: () => {}, onStageClick: () => {} }));
+  for (const label of ["Alejar", "Acercar", "Ajustar a la vista", "Tamaño real"]) assert.match(html, new RegExp(`<button[^>]*aria-label="${label}"`));
+  assert.match(html, /100 %/);
+  assert.match(html, /class="wf-graph-content"[^>]*transform="/);
+  assert.match(html, /aria-label="grafo del workflow"/);
+  assert.doesNotMatch(html, /style=/);
+});
