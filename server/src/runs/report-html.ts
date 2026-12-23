@@ -54,27 +54,39 @@ export function gateSummary(stage: StageMeta, verdictPrefix?: string): string {
 }
 
 const URL_RE = /https?:\/\/[^\s<>"'`]+/g;
+/** Rutas a ocultar. Las URLs http(s) ya se separaron antes, así que `:` y `<` no protegen a una ruta. */
 const PATH_RES: RegExp[] = [
+  /file:\/\/[^\s<>"'`]*/g, // file://…: siempre es una ruta local
   /~\/[\w.@/-]+/g, // ~/…
-  /(?<![\w.:/<-])\/[\w.@-]+(?:\/[\w.@-]+)+\/?/g, // absoluta con al menos dos segmentos
-  /(?<![\w.:/<-])[\w.@-]+(?:\/[\w.@-]+){2,}\/?/g, // relativa con al menos dos barras
-  /(?<![\w.:/<-])[\w.@-]+\/[\w@-]+\.[A-Za-z][\w]{0,5}\b/g, // relativa dir/archivo.ext
+  /(?<![\w./-])\/[\w.@-]+(?:\/[\w.@-]+)+\/?/g, // absoluta con al menos dos segmentos
+  /(?<![\w./-])[\w.@-]+(?:\/[\w.@-]+){2,}\/?/g, // relativa con al menos dos barras
+  /(?<![\w./-])[\w.@-]+\/[\w@-]+\.[A-Za-z][\w]{0,5}\b/g, // relativa dir/archivo.ext
   /(?<![\w./-])[\w.@-]+\.(?:log|json|jsonl|out|txt|sh)\b/g, // nombre de log o salida
 ];
-const SECRET_RE = /\b(?:gh[pousr]_[A-Za-z0-9]{16,}|github_pat_\w{20,}|sk-[\w-]{16,}|xox[abprs]-[\w-]{10,})\b/g;
+const SECRET_RE = /(?:gh[pousr]_[A-Za-z0-9]{16,}|github_pat_\w{20,}|sk-[\w-]{16,}|xox[abprs]-[\w-]{10,})/g;
 const HIDDEN_FILE = "(archivo interno)";
 
-/** Quita rutas de archivo, nombres de log y tokens; conserva las URLs http(s) intactas. */
+/** Una ruta relativa necesita al menos una letra: `16/12/2026` es una fecha, no una ruta. */
+function hidePath(match: string): string {
+  return /[A-Za-z]/.test(match) ? HIDDEN_FILE : match;
+}
+
+/** URL sin credenciales: quita `usuario:clave@` y cualquier token conocido dentro de la URL. */
+function cleanUrl(url: string): string {
+  return url.replace(/^(https?:\/\/)[^\s/@]*@/, "$1").replace(SECRET_RE, "[oculto]");
+}
+
+/** Quita rutas de archivo, nombres de log y tokens; conserva las URLs http(s) (sin credenciales). */
 export function businessText(s: string): string {
   const out: string[] = [];
   let last = 0;
   const clean = (t: string) => {
     let r = t.replace(SECRET_RE, "[oculto]");
-    for (const re of PATH_RES) r = r.replace(re, HIDDEN_FILE);
+    for (const re of PATH_RES) r = r.replace(re, hidePath);
     return r;
   };
   for (const m of s.matchAll(URL_RE)) {
-    out.push(clean(s.slice(last, m.index)), m[0]);
+    out.push(clean(s.slice(last, m.index)), cleanUrl(m[0]));
     last = m.index! + m[0].length;
   }
   out.push(clean(s.slice(last)));

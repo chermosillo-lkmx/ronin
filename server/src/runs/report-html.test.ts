@@ -164,3 +164,25 @@ test("override: la tarjeta dice que el gate se bloqueó antes de aprobarse a man
   assert.match(c, /Se bloqueó al agotar sus 2 intentos; una persona lo aprobó manualmente/);
   assert.match(c, /Intento 1[^<]*✗[\s\S]*Intento 2[^<]*✗[\s\S]*Aprobado manualmente por cesar/);
 });
+
+test("businessText: credenciales dentro de URLs se quitan; un PR normal queda intacto", () => {
+  const out = businessText("clonado de https://x-access-token:ghs_abcdefghijklmnopqrstuvwx@github.com/o/r.git listo");
+  assert.ok(!out.includes("ghs_"));
+  assert.ok(!out.includes("x-access-token"));
+  assert.ok(out.includes("https://github.com/o/r.git"));
+  assert.equal(businessText("https://github.com/o/r/pull/9"), "https://github.com/o/r/pull/9");
+  assert.ok(!businessText("ver https://example.com/?t=ghp_abcdefghijklmnopqrstu").includes("ghp_"));
+});
+
+test("businessText: fechas y siglas con barra no son rutas", () => {
+  for (const s of ["Fecha 16/12/2026 revisado", "y/o", "TCP/IP y CI/CD"]) assert.equal(businessText(s), s);
+  assert.ok(!businessText("ver app/reports/wcag/report.md").includes("app/reports"));
+});
+
+test("businessText: rutas tras ':' y file:// se ocultan", () => {
+  for (const s of ["path:/tmp/a/b", "ver file:///Users/cesar/x/y.log", "<-/tmp/a/b"]) {
+    const out = businessText(s);
+    assert.ok(!out.includes("/tmp"), out);
+    assert.ok(!out.includes("/Users"), out);
+  }
+});
