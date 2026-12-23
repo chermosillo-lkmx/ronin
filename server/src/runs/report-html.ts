@@ -37,12 +37,14 @@ const PR_URL = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/;
 // --- Textos de negocio --------------------------------------------------------------------------
 
 const GATE_TEXT: Record<string, string> = {
-  "WCAG-GATE": "Accesibilidad (WCAG 2.2 AA): revisa que las pantallas se puedan usar con teclado y lector de pantalla, con contraste y textos adecuados.",
-  "SECURITY-GATE": "Seguridad: revisa que el código no introduzca vulnerabilidades ni exponga datos o credenciales.",
-  "UNIT-GATE": "Pruebas unitarias: corre las pruebas automáticas del proyecto; todas deben pasar.",
+  "WCAG-GATE": "Accesibilidad: las pantallas cambiadas cumplen WCAG 2.2 AA (contraste, etiquetas, navegación con teclado).",
+  "SECURITY-GATE": "Seguridad: el código nuevo no introduce patrones inseguros conocidos (inyección, salida sin escapar, secretos).",
+  "RACE-GATE": "Concurrencia: el código nuevo no introduce condiciones de carrera conocidas.",
+  "DEPS-GATE": "Dependencias: no se agregan librerías con vulnerabilidades conocidas.",
+  "UNIT-GATE": "Pruebas automáticas: toda la suite de pruebas unitarias pasa antes de integrar.",
 };
-/** Gates del workflow PW cuyo prefijo se conoce aunque la corrida no haya guardado veredicto. */
-const KEY_PREFIX: Record<string, string> = { wcag: "WCAG-GATE", security: "SECURITY-GATE", "pre-merge": "UNIT-GATE" };
+/** Gates cuyo texto se conoce por clave aunque la corrida no haya guardado veredicto. */
+const KEY_PREFIX: Record<string, string> = { wcag: "WCAG-GATE", security: "SECURITY-GATE", race: "RACE-GATE", deps: "DEPS-GATE", "pre-merge": "UNIT-GATE" };
 
 /** Qué revisa el gate, en una frase: `summary` propio, texto por prefijo del veredicto, por clave conocida, o el label. */
 export function gateSummary(stage: StageMeta, verdictPrefix?: string): string {

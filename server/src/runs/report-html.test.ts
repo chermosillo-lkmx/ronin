@@ -27,7 +27,7 @@ test("sec-g01-g02: veredicto de bloqueo, texto del gate de seguridad, svg y nada
   assert.ok(doc.startsWith("<!DOCTYPE html>"));
   assert.match(doc, /Bloqueado en Gate de seguridad/);
   assert.match(doc, /el código no salió/);
-  assert.ok(doc.includes(gateSummary(PW_STAGES.find((s) => s.key === "security")!)));
+  assert.ok(doc.includes("Seguridad: el código nuevo no introduce patrones inseguros conocidos (inyección, salida sin escapar, secretos)."));
   assert.match(doc, /<svg/);
   for (const bad of ["http://", "https://fonts", "<script", "<link"]) assert.ok(!doc.includes(bad), `no debe contener ${bad}`);
 });
@@ -104,9 +104,12 @@ test("businessText quita rutas y logs, conserva URLs", () => {
 test("gateSummary: summary propio, prefijo del veredicto, clave conocida o label", () => {
   const base: StageMeta = { key: "x", label: "Mi gate", gate: true };
   assert.equal(gateSummary({ ...base, summary: "Revisa X" }, "WCAG-GATE"), "Revisa X");
-  assert.match(gateSummary(base, "WCAG-GATE"), /WCAG 2\.2 AA/);
-  assert.match(gateSummary(base, "SECURITY-GATE"), /seguridad/i);
-  assert.match(gateSummary(base, "UNIT-GATE"), /pruebas unitarias/i);
+  assert.equal(gateSummary(base, "WCAG-GATE"), "Accesibilidad: las pantallas cambiadas cumplen WCAG 2.2 AA (contraste, etiquetas, navegación con teclado).");
+  assert.equal(gateSummary(base, "SECURITY-GATE"), "Seguridad: el código nuevo no introduce patrones inseguros conocidos (inyección, salida sin escapar, secretos).");
+  assert.equal(gateSummary(base, "DEPS-GATE"), "Dependencias: no se agregan librerías con vulnerabilidades conocidas.");
+  assert.equal(gateSummary(base, "UNIT-GATE"), "Pruebas automáticas: toda la suite de pruebas unitarias pasa antes de integrar.");
+  assert.equal(gateSummary({ ...base, key: "race" }), "Concurrencia: el código nuevo no introduce condiciones de carrera conocidas.");
+  assert.equal(gateSummary({ ...base, key: "pre-merge" }), gateSummary(base, "UNIT-GATE"));
   assert.equal(gateSummary(base), "Mi gate");
   assert.equal(gateSummary(base, "RARO-GATE"), "Mi gate");
   assert.equal(gateSummary({ ...base, key: "security" }), gateSummary(base, "SECURITY-GATE"));
