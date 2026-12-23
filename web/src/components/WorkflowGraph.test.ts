@@ -71,3 +71,39 @@ test("WorkflowGraph muestra controles de zoom y un contenido transformable sin e
   assert.match(html, /aria-label="grafo del workflow"/);
   assert.doesNotMatch(html, /style=/);
 });
+
+const GATE_STAGES: WfStage[] = [
+  { key: "impl", label: "Implementar", icon: "⌨️", executor: "codex" },
+  { key: "wcag", label: "WCAG 2.2 AA", icon: "♿", verifyCmd: "x", maxRetries: 2, summary: "Accesible" },
+];
+
+function nodeHtml(html: string, key: string): string {
+  const start = html.indexOf(`data-stage-key="${key}"`);
+  const next = html.indexOf("data-stage-key=", start + 10);
+  return html.slice(start, next === -1 ? undefined : next);
+}
+
+test("WorkflowGraph marca los gates: clase, título, reintentos y leyenda", () => {
+  const html = renderToString(createElement(WorkflowGraph, { stages: GATE_STAGES, verifyAfter: [] }));
+  const gate = nodeHtml(html, "wcag");
+  assert.match(gate, /^data-stage-key="wcag"[^>]*wf-graph-node-gate/);
+  assert.match(gate, /class="ron-exec-graph-title"[^>]*>◆/);
+  assert.match(gate, /Ronin · gate · 2 reintentos/);
+  assert.match(gate, /<title>[^<]*Bloquea el avance si falla[^<]*Accesible[^<]*al agotar los reintentos pide intervención humana/);
+  assert.match(gate, /ron-exec-badge-ronin/);
+  const impl = nodeHtml(html, "impl");
+  assert.match(impl, /codex/);
+  assert.doesNotMatch(impl, /wf-graph-node-gate/);
+  assert.match(html, /class="wf-graph-legend"[^>]*>◆ gate: bloquea el avance si falla/);
+  assert.doesNotMatch(html, /wf-graph-gate-dot/);
+  assert.match(html, /role="group"[^>]*aria-label="grafo del workflow"|aria-label="grafo del workflow"/);
+  assert.doesNotMatch(html, /role="img"/);
+  assert.doesNotMatch(html, /aria-live/);
+});
+
+test("WorkflowGraph singulariza 1 reintento y usa 2 por omisión", () => {
+  const one = renderToString(createElement(WorkflowGraph, { stages: [{ key: "g", label: "G", icon: "x", verifyCmd: "x", maxRetries: 1 }], verifyAfter: [] }));
+  assert.match(one, /Ronin · gate · 1 reintento</);
+  const def = renderToString(createElement(WorkflowGraph, { stages: [{ key: "g", label: "G", icon: "x", verifyCmd: "x" }], verifyAfter: [] }));
+  assert.match(def, /Ronin · gate · 2 reintentos</);
+});

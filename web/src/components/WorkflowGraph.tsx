@@ -1,8 +1,15 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { deriveGraph, type DraftGraphNode } from "./workflow-draft";
 import { STEP, fitViewport, isPanTarget, panBy, zoomAt, type Viewport } from "./graph-viewport";
 import type { WfStage } from "../types";
 import { GAP_X, NODE_H, NODE_W, ROW_Y, VERIFY_ROW_Y } from "./workflow-layout";
+
+const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
+const LEGEND_H = 28;
+
+function gateRetries(stage: WfStage | undefined): number {
+  return stage?.maxRetries ?? 2;
+}
 
 function nodeLabel(n: DraftGraphNode): string {
   return `${n.icon} ${n.label}`;
@@ -45,7 +52,10 @@ export function WorkflowGraph({
   const mainKeys = stages.map((s) => s.key);
   const width = Math.max(mainKeys.length * (NODE_W + GAP_X), NODE_W);
   const hasVerify = graph.nodes.some((n) => n.key.startsWith("verify:"));
-  const height = hasVerify ? VERIFY_ROW_Y + NODE_H + 16 : ROW_Y + NODE_H + 16;
+  const hasGate = stages.some((s) => s.verifyCmd);
+  const rowsBottom = hasVerify ? VERIFY_ROW_Y + NODE_H + 16 : ROW_Y + NODE_H + 16;
+  const legendY = rowsBottom + 14;
+  const height = hasGate ? rowsBottom + LEGEND_H : rowsBottom;
   const contentW = width + 16;
 
   const frameRef = useRef<HTMLDivElement>(null);
@@ -57,7 +67,7 @@ export function WorkflowGraph({
   const [frame, setFrame] = useState<{ w: number; h: number } | null>(null);
   const [panning, setPanning] = useState(false);
 
-  useEffect(() => {
+  useIsoLayoutEffect(() => {
     const el = frameRef.current;
     if (!el) return;
     const measure = () => setFrame((prev) => (prev && prev.w === el.clientWidth && prev.h === el.clientHeight ? prev : { w: el.clientWidth, h: el.clientHeight }));
@@ -72,7 +82,7 @@ export function WorkflowGraph({
     touchedRef.current = false;
   }, [stages.length]);
 
-  useEffect(() => {
+  useIsoLayoutEffect(() => {
     if (!frame || frame.w <= 0 || frame.h <= 0 || touchedRef.current) return;
     setViewport(fitViewport({ w: contentW, h: height }, frame));
   }, [frame, contentW, height, stages.length]);
@@ -155,7 +165,7 @@ export function WorkflowGraph({
       <svg
         ref={svgRef}
         className={`wf-graph${panning ? " panning" : ""}`}
-        role="img"
+        role="group"
         aria-label="grafo del workflow"
         tabIndex={0}
         onPointerDown={onPointerDown}
@@ -208,25 +218,30 @@ export function WorkflowGraph({
           </defs>
           {graph.nodes
             .filter((n) => !n.key.startsWith("verify:"))
-            .map((n, index) => (
-              <g key={`${n.key}-${index}`} data-stage-key={n.key} className={`wf-graph-node${n.role === "impl" ? " wf-graph-node-impl" : ""}${onStageClick ? " wf-graph-node-interactive" : ""}`} transform={`translate(${index * (NODE_W + GAP_X)}, ${ROW_Y})`} role={onStageClick ? "button" : undefined} tabIndex={onStageClick ? 0 : undefined} onClick={onStageClick ? () => onStageClick(index) : undefined} onKeyDown={onStageClick ? (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onStageClick(index); } } : undefined}>
+            .map((n, index) => {
+              const stage = stages[index];
+              const retries = gateRetries(stage);
+              const badge = n.gate ? { initial: "R", tone: "ronin" } : executorBadge(n);
+              const sub = n.gate ? `Ronin · gate · ${retries} ${retries === 1 ? "reintento" : "reintentos"}` : executorText(n);
+              return (
+              <g key={`${n.key}-${index}`} data-stage-key={n.key} className={`wf-graph-node${n.gate ? " wf-graph-node-gate" : ""}${n.role === "impl" ? " wf-graph-node-impl" : ""}${onStageClick ? " wf-graph-node-interactive" : ""}`} transform={`translate(${index * (NODE_W + GAP_X)}, ${ROW_Y})`} role={onStageClick ? "button" : undefined} tabIndex={onStageClick ? 0 : undefined} onClick={onStageClick ? () => onStageClick(index) : undefined} onKeyDown={onStageClick ? (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onStageClick(index); } } : undefined}>
                 <rect width={NODE_W} height={NODE_H} rx={8} />
                 <text className="ron-exec-graph-title" x={14} y={25}>
-                  {nodeLabel(n)}
+                  {n.gate ? `◆ ${nodeLabel(n)}` : nodeLabel(n)}
                 </text>
                 <g transform="translate(14, 38)">
-                  <rect className={`ron-exec-badge ron-exec-badge-${executorBadge(n).tone}`} width={14} height={14} rx={3} />
-                  <text className="ron-exec-badge-letter" x={7} y={10.5} textAnchor="middle">{executorBadge(n).initial}</text>
+                  <rect className={`ron-exec-badge ron-exec-badge-${badge.tone}`} width={14} height={14} rx={3} />
+                  <text className="ron-exec-badge-letter" x={7} y={10.5} textAnchor="middle">{badge.initial}</text>
                 </g>
-                <text className={`ron-exec-graph-text${n.executor ? "" : " ron-exec-graph-text-inherit"}`} x={34} y={49}>
-                  {executorText(n)}
+                <text className={`ron-exec-graph-text${n.executor || n.gate ? "" : " ron-exec-graph-text-inherit"}`} x={34} y={49}>
+                  {sub}
                 </text>
                 {n.gate && (
-                  <title>etapa con verifyCmd (gate pass/fail)</title>
+                  <title>{`Gate de Ronin. Bloquea el avance si falla.${stage?.summary ? ` ${stage.summary}.` : ""} Reintenta hasta ${retries} ${retries === 1 ? "vez" : "veces"}; al agotar los reintentos pide intervención humana.`}</title>
                 )}
-                {n.gate && <circle className="wf-graph-gate-dot" cx={NODE_W - 10} cy={10} r={4} />}
               </g>
-            ))}
+              );
+            })}
           {onInsertStage && (
             <g className="wf-graph-add wf-graph-add-final" role="button" tabIndex={0} aria-label="Agregar etapa al final" transform={`translate(${stages.length * (NODE_W + GAP_X) - GAP_X / 2}, ${ROW_Y + NODE_H / 2})`} onClick={() => onInsertStage(stages.length)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onInsertStage(stages.length); } }}>
               <circle r={11} />
@@ -248,11 +263,14 @@ export function WorkflowGraph({
                 <text className="ron-exec-graph-text ron-exec-graph-text-inherit" x={34} y={49}>{executorText(n)}</text>
               </g>
             ))}
+          {hasGate && (
+            <text className="wf-graph-legend" x={0} y={legendY}>◆ gate: bloquea el avance si falla</text>
+          )}
         </g>
       </svg>
       <div className="wf-zoom-controls" role="toolbar" aria-label="Zoom de la gráfica">
         <button type="button" aria-label="Alejar" title="Alejar (−)" onClick={() => zoomBy(1 / STEP)}>−</button>
-        <span className="wf-zoom-readout" aria-live="polite">{Math.round(viewport.scale * 100) + " %"}</span>
+        <span className="wf-zoom-readout">{Math.round(viewport.scale * 100) + " %"}</span>
         <button type="button" aria-label="Acercar" title="Acercar (+)" onClick={() => zoomBy(STEP)}>+</button>
         <button type="button" aria-label="Ajustar a la vista" title="Ajustar a la vista" onClick={fit}>⤢</button>
         <button type="button" aria-label="Tamaño real" title="Tamaño real (0)" onClick={actualSize}>1:1</button>
