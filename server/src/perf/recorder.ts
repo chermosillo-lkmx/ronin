@@ -1,3 +1,4 @@
+import type { StageMeta } from "../runs/model.js";
 import type { GateEvent, PerfJournal } from "./journal.js";
 import type { MachineSample } from "./sampler.js";
 
@@ -14,7 +15,9 @@ export interface RecorderDeps {
   journal: PerfJournal;
   /** Sesiones con carpeta de ciclo en disco. */
   listCycleSessions(): string[];
-  readLaunch(session: string): { mode?: string; repo?: string; workflowId?: string; workflowName?: string; createdAt?: number } | null;
+  readLaunch(session: string): { mode?: string; repo?: string; workflowId?: string; workflowName?: string; createdAt?: number; inputs?: Record<string, string> } | null;
+  /** Foto de las etapas del flow del ciclo, para que el reporte no dependa del workflow actual. */
+  stageSnapshot?(session: string): StageMeta[];
   stageKeys(session: string): string[];
   sentinelAt(session: string, stage: string): number | null;
   verifyState(session: string, stage: string): { status: string; attempts: number; durationMs?: number; at?: number; reason?: string } | null;
@@ -34,6 +37,8 @@ export interface GateOutcome {
   endedAt: number;
   armedAt?: number;
   reason?: string;
+  verdict?: string;
+  override?: { by: string; at: number };
 }
 
 export interface PerfRecorder {
@@ -100,6 +105,13 @@ export function createPerfRecorder(deps: RecorderDeps): PerfRecorder {
         }
         if (!launched.has(session)) {
           launched.add(session);
+          const ticket = typeof launch.inputs?.ticket === "string" ? launch.inputs.ticket.trim() : "";
+          let snapshot: StageMeta[] | undefined;
+          try {
+            snapshot = deps.stageSnapshot?.(session);
+          } catch {
+            /* sin foto: el reporte cae al workflow actual */
+          }
           deps.journal.append({
             type: "launch",
             session,
@@ -107,6 +119,8 @@ export function createPerfRecorder(deps: RecorderDeps): PerfRecorder {
             ...(launch.workflowId ? { workflowId: launch.workflowId } : {}),
             ...(launch.workflowName ? { workflowName: launch.workflowName } : {}),
             createdAt: typeof launch.createdAt === "number" ? launch.createdAt : t,
+            ...(ticket ? { ticket } : {}),
+            ...(snapshot ? { stages: snapshot } : {}),
           });
           // Volcado inicial: el último veredicto de cada gate que el ciclo ya tenía.
           for (const stage of stages) {

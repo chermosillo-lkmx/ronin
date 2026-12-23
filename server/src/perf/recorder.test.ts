@@ -104,3 +104,28 @@ test("recorder: una sesión ya cerrada al arrancar cierra en su última activida
   await r.tick();
   assert.equal((g.journal.read(0).find((e) => e.type === "close") as any).at, g.clock());
 });
+
+test("recorder: el lanzamiento lleva ticket (si no está vacío) y la foto de etapas", async () => {
+  const stagesFoto = [{ key: "wcag", label: "WCAG 2.2 AA", gate: true, maxRetries: 2 }];
+  for (const [ticket, esperado] of [["PW-747", "PW-747"], ["", undefined]] as const) {
+    const f = fixture();
+    f.deps.listCycleSessions = () => ["cowork-a"];
+    f.deps.readLaunch = () => ({ mode: "workflow", repo: "procedureworks", inputs: { ticket } });
+    f.deps.stageSnapshot = () => stagesFoto;
+    await createPerfRecorder(f.deps).tick();
+    const launch = f.journal.read(0).find((e) => e.type === "launch") as any;
+    assert.deepEqual(launch.stages, stagesFoto);
+    if (esperado === undefined) assert.equal("ticket" in launch, false);
+    else assert.equal(launch.ticket, esperado);
+  }
+});
+
+test("recorder: verdict y override del desenlace llegan al diario", () => {
+  const f = fixture();
+  const r = createPerfRecorder(f.deps);
+  r.onGateOutcome({ session: "cowork-a", stage: "wcag", status: "failed", attempts: 1, ran: true, startedAt: 1, endedAt: 2, verdict: "WCAG-GATE: FAIL (x)" });
+  r.onGateOutcome({ session: "cowork-a", stage: "wcag", status: "passed", attempts: 1, ran: false, endedAt: 3, reason: "override manual", override: { by: "Ana", at: 3 } });
+  const gates = f.journal.read(0).filter((e) => e.type === "gate") as any[];
+  assert.equal(gates[0].verdict, "WCAG-GATE: FAIL (x)");
+  assert.deepEqual(gates[1].override, { by: "Ana", at: 3 });
+});

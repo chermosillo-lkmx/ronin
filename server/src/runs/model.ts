@@ -1,4 +1,4 @@
-import type { GateEvent, LaunchEvent, PerfEvent } from "../perf/journal.js";
+import type { DeliveryEvent, GateEvent, LaunchEvent, PerfEvent } from "../perf/journal.js";
 import {
   CANCELLED_REASON, CHANGED_REASON, DEFAULT_GATE_RETRIES, DIRTY_REASON, NO_REPOS_REASON, OVERRIDE_REASON,
   PROVISION_FAILED_REASON, TIMEOUT_REASON, UNREADABLE_HEADS_REASON,
@@ -40,12 +40,12 @@ export interface RunSummary {
 }
 export interface RunDetail extends RunSummary { stages: RunStage[]; delivery?: Delivery; legacyStages: boolean }
 
-// Campos que la Tarea 2 agrega al diario; mientras tanto se aceptan aquí como opcionales.
-export type RunGateEvent = GateEvent & { verdict?: string; override?: { by: string; at: number } };
-export type RunLaunchEvent = LaunchEvent & { ticket?: string; stages?: StageMeta[] };
-export interface DeliveryEvent { t: number; type: "delivery"; session: string; prs: string[]; summary?: string; at: number }
-/** Lo que el modelo acepta: los eventos de hoy y los que agrega la Tarea 2. */
-export type RunEvent = Exclude<PerfEvent, GateEvent | LaunchEvent> | RunGateEvent | RunLaunchEvent | DeliveryEvent;
+// Alias de los eventos del diario (se conservan por los llamadores existentes).
+export type RunGateEvent = GateEvent;
+export type RunLaunchEvent = LaunchEvent;
+export type { DeliveryEvent };
+/** Lo que el modelo acepta: los eventos del diario. */
+export type RunEvent = PerfEvent;
 
 export const OUTCOME_LABEL: Record<RunOutcome, string> = {
   blocked: "Bloqueado en",

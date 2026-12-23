@@ -2543,3 +2543,56 @@ test("perf: cada desenlace de gate llega a onGateOutcome con duración real, y e
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("verdictLine: devuelve la última línea de veredicto, completa y recortada", () => {
+  const linea = "WCAG-GATE: FAIL (fix the new violations in app/reports/wcag/report.md)";
+  assert.equal(verifyDriver.verdictLine(`...\n${linea}\n`), linea);
+  assert.equal(verifyDriver.verdictLine("UNIT-GATE: PASS\nruido\nUNIT-GATE: FAIL (otra)\nmás ruido\n"), "UNIT-GATE: FAIL (otra)");
+  assert.equal(verifyDriver.verdictLine("sin veredicto\nGATE: PASS\n"), undefined);
+  assert.equal(verifyDriver.verdictLine(`E2E-GATE: SIN-GATE ${"x".repeat(400)}`)?.length, 300);
+});
+
+test("perf: el desenlace de un gate normal lleva el veredicto de la salida", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "ronin-gate-verdict-"));
+  try {
+    const medidos: any[] = [];
+    const d = deps({
+      cycle: dir,
+      run: async () => ({ ok: false, code: 1, output: "log\nWCAG-GATE: FAIL (x)\n" }),
+      onGateOutcome: (e) => void medidos.push(e),
+    });
+    await tick(d, new Map());
+    assert.equal(medidos.length, 1);
+    assert.equal(medidos[0].verdict, "WCAG-GATE: FAIL (x)");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("perf: el desenlace de una corrida del gate de merge lleva el veredicto; caché no", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "ronin-gate-verdict-"));
+  try {
+    const medidos: any[] = [];
+    const { d } = mergeDeps({
+      cycle: dir,
+      readState: () => ({ attempts: 0, status: "pending" }),
+      run: async () => ({ ok: false, code: 1, output: "UNIT-GATE: FAIL (y)\n" }),
+      onGateOutcome: (e) => void medidos.push(e),
+    });
+    await tick(d, new Map());
+    assert.equal(medidos[0]?.verdict, "UNIT-GATE: FAIL (y)");
+
+    const cache: any[] = [];
+    const { d: d2 } = mergeDeps({
+      cycle: dir,
+      readState: () => ({ attempts: 0, status: "pending" }),
+      cacheHit: async () => true,
+      onGateOutcome: (e) => void cache.push(e),
+    });
+    await tick(d2, new Map());
+    assert.equal(cache.length, 1);
+    assert.equal("verdict" in cache[0], false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

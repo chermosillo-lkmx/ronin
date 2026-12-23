@@ -909,7 +909,7 @@ function planGate(
       ...(timeout ? { reason: TIMEOUT_REASON } : sinGate ? { reason: "sin-gate" } : {}),
     };
     deps.writeState(cycle, gate.key, state);
-    medir(deps, cycle, { session: sesion.name, stage: gate.key, status: state.status, attempts: state.attempts, ran: true, startedAt: inicio, endedAt: fin, ...(state.reason ? { reason: state.reason } : {}) });
+    medir(deps, cycle, { session: sesion.name, stage: gate.key, status: state.status, attempts: state.attempts, ran: true, startedAt: inicio, endedAt: fin, ...(state.reason ? { reason: state.reason } : {}), ...conVeredicto(resultado.output) });
     return { session: sesion.name, stageKey: gate.key, status: state.status, attempts: state.attempts, output: resultado.output };
   };
 }
@@ -946,6 +946,8 @@ async function planMergeGate(
       ...(inicio !== undefined ? { startedAt: inicio } : {}),
       endedAt: state.at ?? Date.now(),
       ...(state.reason ? { reason: state.reason } : {}),
+      // Sólo una corrida real tiene salida propia; caché/sucio/HEADs traen su razón como `output`.
+      ...(inicio !== undefined ? conVeredicto(output) : {}),
     });
     avisar(state);
     return { session: sesion.name, stageKey: gate.key, status: state.status, attempts: state.attempts, output };
@@ -1044,6 +1046,23 @@ function runOpts(deps: DriverDeps, session: string, repo: string, run: GateRun):
     },
   };
 }
+
+const VERDICT_LINE = /^[A-Z0-9][A-Z0-9_-]*-GATE: (?:PASS|FAIL|SIN-GATE)\b.*$/;
+
+/** Última línea `X-GATE: PASS|FAIL|SIN-GATE …` de la salida de un gate, recortada a 300 caracteres. */
+export function verdictLine(output: string): string | undefined {
+  const lines = output.split(/\r?\n/);
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (VERDICT_LINE.test(lines[i]!)) return lines[i]!.slice(0, 300);
+  }
+  return undefined;
+}
+
+/** `{ verdict }` si la salida trae línea de veredicto; vacío si no. */
+const conVeredicto = (output: string): { verdict?: string } => {
+  const verdict = verdictLine(output);
+  return verdict !== undefined ? { verdict } : {};
+};
 
 /** Avisa el desenlace a las métricas; un fallo del registrador nunca toca el gate. */
 function medir(deps: DriverDeps, cycle: string, e: Omit<GateOutcome, "armedAt">): void {

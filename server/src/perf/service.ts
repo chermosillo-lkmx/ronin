@@ -1,6 +1,9 @@
 import { readdirSync } from "node:fs";
+import type { StageMeta } from "../runs/model.js";
 import { readLaunchRecord, readTmuxInventory } from "../sessions.js";
 import { cycleDirForSession, readFlow, readVerifyState, sentinelMtime } from "../stages.js";
+import { DEFAULT_GATE_RETRIES } from "../verify-driver.js";
+import type { WfStage } from "../workflow.js";
 import { buildReport, reportFrom, type Bucket, type PerfReport } from "./aggregate.js";
 import { createJournal, type PerfJournal } from "./journal.js";
 import { createPerfRecorder, type PerfRecorder } from "./recorder.js";
@@ -26,6 +29,24 @@ export function listCycleSessions(dir = "/tmp"): string[] {
   });
 }
 
+/** Foto de las etapas de un flow para el diario: gate = tiene `verifyCmd`; reintentos por defecto si hay gate. */
+export function stageSnapshotOf(stages: WfStage[]): StageMeta[] {
+  return stages.map((st) => {
+    const gate = !!st.verifyCmd;
+    // `summary` lo agrega la Tarea 5 a WfStage; se lee defensivamente.
+    const summary = (st as { summary?: unknown }).summary;
+    const maxRetries = st.maxRetries ?? (gate ? DEFAULT_GATE_RETRIES : undefined);
+    return {
+      key: st.key,
+      label: st.label,
+      gate,
+      ...(typeof summary === "string" && summary ? { summary } : {}),
+      ...(st.executor ? { executor: st.executor } : {}),
+      ...(maxRetries !== undefined ? { maxRetries } : {}),
+    };
+  });
+}
+
 let journal: PerfJournal | null = null;
 let recorder: PerfRecorder | null = null;
 const getJournal = (): PerfJournal => (journal ??= createJournal());
@@ -37,6 +58,7 @@ export function getPerfRecorder(): PerfRecorder {
     listCycleSessions: () => listCycleSessions(),
     readLaunch: (s) => readLaunchRecord(s) as ReturnType<Parameters<typeof createPerfRecorder>[0]["readLaunch"]>,
     stageKeys: (s) => readFlow(cycleDirForSession(s))?.stages.map((st) => st.key) ?? [],
+    stageSnapshot: (s) => stageSnapshotOf(readFlow(cycleDirForSession(s))?.stages ?? []),
     sentinelAt: (s, k) => sentinelMtime(cycleDirForSession(s), k),
     verifyState: (s, k) => readVerifyState(cycleDirForSession(s), k),
     liveSessions: async () => {

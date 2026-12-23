@@ -276,6 +276,12 @@ export async function passGate(
       ...(shas ? { shas } : {}),
     };
     deps.writeState(context.cycle, stageKey, passed);
+    try {
+      // `endedAt` = `override.at` (mismo `now`): el reporte ordena los intentos por `endedAt`.
+      deps.onGateOutcome?.({ session, stage: stageKey, status: "passed", attempts: passed.attempts, ran: false, endedAt: now, reason: OVERRIDE_REASON, override: { by, at: now } });
+    } catch {
+      /* best-effort: las métricas nunca cambian un override */
+    }
     if (context.stage.mergeGate === true) {
       avisarAlWorker(
         deps,

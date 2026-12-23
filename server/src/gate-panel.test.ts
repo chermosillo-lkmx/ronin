@@ -177,6 +177,28 @@ test("passGate: override normal escribe metadata, detiene la corrida y registra 
   assert.deepEqual(f.events, [{ type: "gate-pass", key: "s1", title: "tests", repo: "api", source: "session", text: "Ana: override manual" }]);
 });
 
+test("passGate: avisa el override a las métricas con endedAt = override.at", async () => {
+  const f = fixture();
+  const outcomes: any[] = [];
+  f.deps.onGateOutcome = (e: unknown) => void outcomes.push(e);
+  f.states.set("s1:tests", { attempts: 2, status: "failed" });
+  await passGate(f.deps as any, f.slots, "s1", "tests", "Ana", 100);
+  assert.equal(outcomes.length, 1);
+  assert.deepEqual(outcomes[0], {
+    session: "s1", stage: "tests", status: "passed", attempts: 2, ran: false, endedAt: 100,
+    reason: "override manual", override: { by: "Ana", at: 100 },
+  });
+});
+
+test("passGate: un registrador de métricas que lanza no rompe el override", async () => {
+  const f = fixture();
+  f.deps.onGateOutcome = () => { throw new Error("boom"); };
+  f.states.set("s1:tests", { attempts: 2, status: "failed" });
+  await passGate(f.deps as any, f.slots, "s1", "tests", "Ana", 100);
+  assert.equal(f.states.get("s1:tests")?.status, "passed");
+  assert.equal(f.events.length, 1);
+});
+
 test("passGate: pre-merge guarda los SHAs del HEAD limpio y avisa", async () => {
   const f = fixture();
   const notices: string[] = [];

@@ -1,13 +1,26 @@
 import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DATA_DIR } from "../data-dir.js";
+import type { StageMeta } from "../runs/model.js";
 
 /**
  * Diario de performance de ciclos: append-only, un archivo por mes en el data dir
  * (`cycle-metrics-YYYY-MM.jsonl`). Sobrevive al cierre de la sesión y al borrado de
  * `/tmp/cowork-cycle-*`, que es donde vivía todo lo demás (y sólo la última corrida).
  */
-export interface LaunchEvent { t: number; type: "launch"; session: string; repo: string; workflowId?: string; workflowName?: string; createdAt: number }
+export interface LaunchEvent {
+  t: number;
+  type: "launch";
+  session: string;
+  repo: string;
+  workflowId?: string;
+  workflowName?: string;
+  createdAt: number;
+  /** `inputs.ticket` del lanzamiento, sólo si no está vacío. */
+  ticket?: string;
+  /** Foto de las etapas del flow al lanzar: el reporte no depende de que el workflow siga igual. */
+  stages?: StageMeta[];
+}
 /** Un sentinela tocado (o re-tocado): el inicio de una visita a esa etapa. */
 export interface StageEvent { t: number; type: "stage"; session: string; stage: string; at: number }
 /** Un desenlace de gate. `ran` = se corrió el comando (no caché/sucio/sin HEADs). */
@@ -24,6 +37,10 @@ export interface GateEvent {
   /** Cuándo se tocó el sentinela de la etapa: `startedAt - armedAt` es la espera en cola. */
   armedAt?: number;
   reason?: string;
+  /** Última línea `X-GATE: PASS|FAIL|SIN-GATE …` de la salida de una corrida real. */
+  verdict?: string;
+  /** Pase manual desde el panel de gates: quién y cuándo. */
+  override?: { by: string; at: number };
 }
 export interface SessionSample { cpu: number; rssMb: number }
 export interface SampleEvent {
@@ -37,7 +54,9 @@ export interface SampleEvent {
   sessions: Record<string, SessionSample>;
 }
 export interface CloseEvent { t: number; type: "close"; session: string; at: number }
-export type PerfEvent = LaunchEvent | StageEvent | GateEvent | SampleEvent | CloseEvent;
+/** Entrega de una corrida: PRs abiertos y resumen. */
+export interface DeliveryEvent { t: number; type: "delivery"; session: string; prs: string[]; summary?: string; at: number }
+export type PerfEvent = LaunchEvent | StageEvent | GateEvent | SampleEvent | CloseEvent | DeliveryEvent;
 
 /** Distribuye `Omit` sobre la unión (Omit directo sobre una unión pierde los campos propios). */
 export type NewPerfEvent = PerfEvent extends infer E ? (E extends PerfEvent ? Omit<E, "t"> & { t?: number } : never) : never;
