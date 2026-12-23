@@ -29,6 +29,7 @@ export interface WfStage {
   label: string;        // short label for the stepper
   icon: string;         // stepper icon
   instruction?: string; // what to ask the worker to do at this stage
+  summary?: string;     // «qué revisa» en lenguaje de negocio (máx. 240 car.); lo usa el reporte de ejecución
   role?: "impl";        // F0: marks the implementation stage → drives the plan→impl /model switch
   executor?: "claude" | "codex" | "agy"; // tool that executes this stage; absent inherits the flow's current worker
   model?: string;        // optional executor-specific model, sanitized on input
@@ -293,11 +294,13 @@ export function validateStages(input: WorkflowConfigInput, options: ValidateStag
       const heavy = verifyCmd && typeof s?.heavy === "boolean" ? s.heavy : undefined;
       const executor = s?.executor === "claude" || s?.executor === "codex" || s?.executor === "agy" ? s.executor : undefined;
       const model = sanitizeModel(typeof s?.model === "string" ? s.model : "");
+      const summary = typeof s?.summary === "string" ? s.summary.trim().slice(0, 240).trim() : "";
       return {
         key: slug(s?.key ?? ""),
         label: String(s?.label ?? "").trim() || (s?.key ?? "stage"),
         icon: String(s?.icon ?? "").trim() || "•",
         instruction: typeof s?.instruction === "string" ? s.instruction : "",
+        ...(summary ? { summary } : {}),
         ...(s?.role === "impl" ? { role: "impl" as const } : {}),
         ...(executor ? { executor } : {}),
         ...(model ? { model } : {}),

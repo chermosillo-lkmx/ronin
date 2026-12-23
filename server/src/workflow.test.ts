@@ -540,3 +540,15 @@ test("heavy sólo se conserva con verifyCmd en el override", () => {
   const stripped = stripVerifyFields(stages[0]);
   assert.equal("heavy" in stripped, false);
 });
+
+test("validateStages: conserva summary recortado y a lo mucho 240 caracteres; descarta no-strings", () => {
+  const base = { key: "wcag", label: "W", icon: "•" };
+  const kept = validateStages({ stages: [{ ...base, summary: "  Accesible  " }] });
+  assert.equal(kept.stages[0].summary, "Accesible");
+  const long = validateStages({ stages: [{ ...base, summary: "x".repeat(300) }] });
+  assert.equal(long.stages[0].summary?.length, 240);
+  const bad = validateStages({ stages: [{ ...base, summary: 5 as unknown as string }] });
+  assert.equal("summary" in bad.stages[0], false);
+  const blank = validateStages({ stages: [{ ...base, summary: "   " }] });
+  assert.equal("summary" in blank.stages[0], false);
+});

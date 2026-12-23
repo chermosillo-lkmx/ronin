@@ -69,6 +69,18 @@ export function StageModal({
               onChange={(event) => onChange({ instruction: event.target.value })}
             />
           </label>
+          {stage.verifyCmd && (
+            <label>Qué revisa (texto para negocio)
+              <textarea
+                className="ronin-stage-modal-summary"
+                rows={2}
+                maxLength={240}
+                placeholder="una frase para negocio (ej. Verifica que los totales del CFDI cuadren.)"
+                value={stage.summary ?? ""}
+                onChange={(event) => onChange({ summary: event.target.value })}
+              />
+            </label>
+          )}
           <div className="ronin-stage-modal-verify">
             <label>verifyCmd
               <input

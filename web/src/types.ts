@@ -40,6 +40,7 @@ export interface WfStep {
 
 export interface WfStage extends WfStep {
   instruction?: string;
+  summary?: string;            // «qué revisa» para negocio (máx. 240 car. en el servidor)
   role?: "impl";               // marca la etapa de implementación (dispara el switch de modelo)
   executor?: "claude" | "codex" | "agy"; // espejo manual de server/src/workflow.ts
   model?: string;               // modelo opcional del ejecutor de la etapa

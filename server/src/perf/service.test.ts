@@ -18,7 +18,7 @@ test("stageSnapshotOf: gate por verifyCmd, reintentos 2 por defecto, executor y 
     { key: "wcag", label: "WCAG 2.2 AA", icon: "w", verifyCmd: "./wcag.sh" },
     { key: "pre-merge", label: "Gate", icon: "g", verifyCmd: "./unit.sh", maxRetries: 3, summary: "Unit antes del merge" },
   ];
-  assert.deepEqual(stageSnapshotOf(stages as any), [
+  assert.deepEqual(stageSnapshotOf(stages), [
     { key: "planning", label: "Plan", gate: false, executor: "claude" },
     { key: "wcag", label: "WCAG 2.2 AA", gate: true, maxRetries: 2 },
     { key: "pre-merge", label: "Gate", gate: true, summary: "Unit antes del merge", maxRetries: 3 },

@@ -64,3 +64,12 @@ test("StageModal marca el ejecutor elegido y refleja el criterio de comando del 
   assert.match(agy, /agy/);
   assert.doesNotMatch(agy, /agy --model/);
 });
+
+test("StageModal muestra «Qué revisa» solo si la etapa tiene verifyCmd", () => {
+  const render = (stage: WfStage) => renderToString(createElement(StageModal, { stage, allowVerifyCmd: true, onChange: () => {}, onClose: () => {}, onDelete: () => {} }));
+  const withGate = render({ ...STAGE, summary: "Que compile" });
+  assert.match(withGate, /Qué revisa/);
+  assert.match(withGate, /ronin-stage-modal-summary/);
+  assert.match(withGate, /Que compile/);
+  assert.doesNotMatch(render({ key: "p", label: "P", icon: "•" }), /Qué revisa/);
+});

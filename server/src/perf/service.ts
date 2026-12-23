@@ -34,14 +34,12 @@ export function listCycleSessions(dir = "/tmp"): string[] {
 export function stageSnapshotOf(stages: WfStage[]): StageMeta[] {
   return stages.map((st) => {
     const gate = !!st.verifyCmd;
-    // `summary` lo agrega la Tarea 5 a WfStage; se lee defensivamente.
-    const summary = (st as { summary?: unknown }).summary;
     const maxRetries = st.maxRetries ?? (gate ? DEFAULT_GATE_RETRIES : undefined);
     return {
       key: st.key,
       label: st.label,
       gate,
-      ...(typeof summary === "string" && summary ? { summary } : {}),
+      ...(st.summary ? { summary: st.summary } : {}),
       ...(st.executor ? { executor: st.executor } : {}),
       ...(maxRetries !== undefined ? { maxRetries } : {}),
     };
