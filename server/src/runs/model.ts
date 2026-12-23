@@ -1,0 +1,217 @@
+import type { GateEvent, LaunchEvent, PerfEvent } from "../perf/journal.js";
+import {
+  CANCELLED_REASON, CHANGED_REASON, DEFAULT_GATE_RETRIES, DIRTY_REASON, NO_REPOS_REASON, OVERRIDE_REASON,
+  PROVISION_FAILED_REASON, TIMEOUT_REASON, UNREADABLE_HEADS_REASON,
+} from "../verify-driver.js";
+
+/**
+ * Modelo de una corrida (una sesión de workflow) reconstruido del diario de performance, y su
+ * veredicto. Puro: recibe eventos, devuelve datos. El reporte nunca miente: un gate agotado dice
+ * bloqueado aunque la sesión siga abierta, un fallo corregido se ve como reintento, un override
+ * se ve como intervención y lo que no se registró se queda sin registrar.
+ */
+
+export interface StageMeta { key: string; label: string; executor?: string; gate: boolean; maxRetries?: number; summary?: string }
+export type AttemptResult = "pass" | "fail" | "technical" | "cached" | "override" | "no-gate";
+export interface GateAttempt { result: AttemptResult; at: number; durationMs?: number; verdict?: string; reason?: string; by?: string }
+export type StageState = "passed" | "failed" | "blocked" | "reached" | "not-reached";
+export interface RunStage extends StageMeta { firstAt?: number; lastAt?: number; state: StageState; attempts: GateAttempt[] }
+export type RunOutcome = "delivered" | "delivered-intervention" | "blocked" | "done-no-pr" | "running" | "closed-unfinished";
+export interface Delivery { prs: string[]; summary?: string; at: number }
+export interface RunSummary {
+  session: string;
+  repo: string;
+  workflowId?: string;
+  workflowName?: string;
+  ticket?: string;
+  startedAt: number;
+  endedAt?: number;
+  closed: boolean;
+  outcome: RunOutcome;
+  blockedAt?: string;
+  blockedLabel?: string;
+}
+export interface RunDetail extends RunSummary { stages: RunStage[]; delivery?: Delivery; legacyStages: boolean }
+
+// Campos que la Tarea 2 agrega al diario; mientras tanto se aceptan aquí como opcionales.
+export type RunGateEvent = GateEvent & { verdict?: string; override?: { by: string; at: number } };
+export type RunLaunchEvent = LaunchEvent & { ticket?: string; stages?: StageMeta[] };
+export interface DeliveryEvent { t: number; type: "delivery"; session: string; prs: string[]; summary?: string; at: number }
+/** Lo que el modelo acepta: los eventos de hoy y los que agrega la Tarea 2. */
+export type RunEvent = Exclude<PerfEvent, GateEvent | LaunchEvent> | RunGateEvent | RunLaunchEvent | DeliveryEvent;
+
+export const OUTCOME_LABEL: Record<RunOutcome, string> = {
+  blocked: "Bloqueado en",
+  "delivered-intervention": "Entregado con intervención humana",
+  delivered: "Entregado",
+  "done-no-pr": "Terminado sin PR registrado",
+  running: "En curso",
+  "closed-unfinished": "Cerrado sin terminar",
+};
+
+/** Causas que no son el código: re-ejecución técnica, no un ✗ de calidad. */
+const TECHNICAL_REASONS: readonly string[] = [
+  TIMEOUT_REASON, CANCELLED_REASON, CHANGED_REASON, DIRTY_REASON, UNREADABLE_HEADS_REASON, NO_REPOS_REASON, PROVISION_FAILED_REASON,
+];
+const CACHE_REASON = "caché";
+const NO_GATE = "sin-gate";
+const PASSING: readonly AttemptResult[] = ["pass", "cached", "override", "no-gate"];
+
+/** Intento con el contador del driver: hace falta para saber si agotó los reintentos. */
+interface Classified { attempt: GateAttempt; count: number }
+
+function classify(g: RunGateEvent): Classified | null {
+  const base = {
+    at: g.override?.at ?? g.endedAt,
+    ...(g.startedAt !== undefined ? { durationMs: g.endedAt - g.startedAt } : {}),
+    ...(g.verdict !== undefined ? { verdict: g.verdict } : {}),
+    ...(g.reason !== undefined ? { reason: g.reason } : {}),
+  };
+  const make = (result: AttemptResult, extra: Partial<GateAttempt> = {}): Classified => ({ attempt: { result, ...base, ...extra }, count: g.attempts });
+  if (g.reason !== undefined && TECHNICAL_REASONS.includes(g.reason)) return make("technical");
+  if (g.override || g.reason === OVERRIDE_REASON) return make("override", g.override ? { by: g.override.by } : {});
+  if (g.reason === CACHE_REASON || (!g.ran && g.status === "passed")) return make("cached");
+  if (g.reason === NO_GATE || g.status === NO_GATE) return make("no-gate");
+  if (g.status === "passed") return make("pass");
+  if (g.status === "failed" || (g.status === "pending" && g.attempts > 0)) return make("fail");
+  return null; // pending sin intentos ni razón: el gate sólo se armó
+}
+
+/** Bloqueo: el último fallo agotó los reintentos y nada pasó después. */
+function gateBlocking(items: Classified[], maxRetries: number): { blocked: boolean; recovered: boolean } {
+  let exhausted = false;
+  let recovered = false;
+  for (const { attempt, count } of items) {
+    if (attempt.result === "fail") exhausted = count >= maxRetries;
+    else if (PASSING.includes(attempt.result) && exhausted) {
+      exhausted = false;
+      recovered = true;
+    }
+  }
+  return { blocked: exhausted, recovered };
+}
+
+/** Recorder re-emite `stage` con el mismo `at` (y gates idénticos): cuentan una vez. */
+function dedupe<T>(items: T[], key: (x: T) => string): T[] {
+  const seen = new Set<string>();
+  return items.filter((x) => {
+    const k = key(x);
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+}
+
+/**
+ * Etapas sin foto en el `launch`: las del workflow actual que aparecen en el diario, más las
+ * posteriores a la más lejana que apareció (no se alcanzaron). Las intermedias que no aparecen
+ * quizá no existían entonces: se omiten. Claves del diario ajenas a `current` van al final.
+ */
+function legacyStages(journalKeys: string[], gateKeys: Set<string>, current: StageMeta[] | null | undefined): StageMeta[] {
+  const present = new Set(journalKeys);
+  const cur = current ?? [];
+  const furthest = cur.reduce((max, s, i) => (present.has(s.key) ? i : max), -1);
+  const known = cur.filter((s, i) => present.has(s.key) || (furthest >= 0 && i > furthest));
+  const knownKeys = new Set(cur.map((s) => s.key));
+  const extra = journalKeys.filter((k) => !knownKeys.has(k)).map((k) => ({ key: k, label: k, gate: gateKeys.has(k) }));
+  return [...known, ...extra];
+}
+
+export function buildRun(events: RunEvent[], session: string, current?: StageMeta[] | null, extraDelivery?: Delivery | null): RunDetail | null {
+  const mine = events.filter((e) => "session" in e && e.session === session);
+  const launch = mine.filter((e): e is RunLaunchEvent => e.type === "launch").at(-1);
+  if (!launch) return null;
+
+  const stageEvs = dedupe(
+    mine.filter((e) => e.type === "stage"),
+    (e) => `${e.stage}\u0000${e.at}`,
+  ).sort((a, b) => a.at - b.at);
+  const gateEvs = dedupe(
+    mine.filter((e): e is RunGateEvent => e.type === "gate"),
+    (e) => `${e.stage}\u0000${e.status}\u0000${e.attempts}\u0000${e.endedAt}\u0000${e.reason ?? ""}`,
+  ).sort((a, b) => a.endedAt - b.endedAt);
+  const closeEv = mine.filter((e) => e.type === "close").at(-1);
+  const deliveryEv = mine.filter((e): e is DeliveryEvent => e.type === "delivery").sort((a, b) => a.at - b.at).at(-1);
+  const delivery: Delivery | undefined = deliveryEv
+    ? { prs: deliveryEv.prs, ...(deliveryEv.summary !== undefined ? { summary: deliveryEv.summary } : {}), at: deliveryEv.at }
+    : extraDelivery ?? undefined;
+
+  const journalKeys = dedupe([...stageEvs.map((e) => e.stage), ...gateEvs.map((e) => e.stage)], (k) => k);
+  const gateKeys = new Set(gateEvs.map((e) => e.stage));
+  const metas = launch.stages ?? legacyStages(journalKeys, gateKeys, current);
+
+  const reachedIdx = metas.reduce((max, m, i) => (journalKeys.includes(m.key) ? i : max), -1);
+  let blocked: StageMeta | undefined;
+  let intervention = false;
+  const stages: RunStage[] = metas.map((meta, i) => {
+    const visits = stageEvs.filter((e) => e.stage === meta.key).map((e) => e.at);
+    const classified = gateEvs.filter((e) => e.stage === meta.key).map(classify).filter((c): c is Classified => c !== null);
+    const attempts = classified.map((c) => c.attempt);
+    const times = [...visits, ...attempts.map((a) => a.at)];
+    const reached = i <= reachedIdx && times.length > 0;
+    const { blocked: isBlocked, recovered } = gateBlocking(classified, meta.maxRetries ?? DEFAULT_GATE_RETRIES);
+    if (recovered || attempts.some((a) => a.result === "override")) intervention = true;
+    if (isBlocked && !blocked) blocked = meta;
+    const decisive = attempts.filter((a) => a.result !== "technical").at(-1);
+    const state: StageState = !reached
+      ? "not-reached"
+      : isBlocked
+        ? "blocked"
+        : decisive && PASSING.includes(decisive.result)
+          ? "passed"
+          : decisive?.result === "fail"
+            ? "failed"
+            : "reached";
+    return {
+      ...meta,
+      ...(visits.length ? { firstAt: Math.min(...visits) } : times.length ? { firstAt: Math.min(...times) } : {}),
+      ...(times.length ? { lastAt: Math.max(...times) } : {}),
+      state,
+      attempts,
+    };
+  });
+
+  const done = stageEvs.some((e) => e.stage === "done");
+  const hasPr = (delivery?.prs.length ?? 0) > 0;
+  const outcome: RunOutcome = blocked
+    ? "blocked"
+    : done && hasPr
+      ? intervention ? "delivered-intervention" : "delivered"
+      : done
+        ? "done-no-pr"
+        : closeEv
+          ? "closed-unfinished"
+          : "running";
+
+  return {
+    session,
+    repo: launch.repo,
+    ...(launch.workflowId !== undefined ? { workflowId: launch.workflowId } : {}),
+    ...(launch.workflowName !== undefined ? { workflowName: launch.workflowName } : {}),
+    ...(launch.ticket !== undefined ? { ticket: launch.ticket } : {}),
+    startedAt: launch.createdAt,
+    ...(closeEv ? { endedAt: closeEv.at } : {}),
+    closed: closeEv !== undefined,
+    outcome,
+    ...(blocked ? { blockedAt: blocked.key, blockedLabel: blocked.label } : {}),
+    stages,
+    ...(delivery ? { delivery } : {}),
+    legacyStages: launch.stages === undefined,
+  };
+}
+
+/** Resúmenes de las corridas (con `launch`) del workflow dado, la más reciente primero. */
+export function listRuns(events: RunEvent[], workflowId?: string, current?: (id: string) => StageMeta[] | null): RunSummary[] {
+  const sessions = dedupe(
+    events.filter((e): e is RunLaunchEvent => e.type === "launch" && (workflowId === undefined || e.workflowId === workflowId)),
+    (e) => e.session,
+  );
+  const runs: RunSummary[] = [];
+  for (const l of sessions) {
+    const r = buildRun(events, l.session, l.workflowId && current ? current(l.workflowId) : null);
+    if (!r) continue;
+    const { stages: _stages, delivery: _delivery, legacyStages: _legacy, ...summary } = r;
+    runs.push(summary);
+  }
+  return runs.sort((a, b) => b.startedAt - a.startedAt);
+}
