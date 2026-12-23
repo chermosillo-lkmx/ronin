@@ -16,6 +16,7 @@ function cleanupFixture(options: {
   containerIds?: string[];
   listError?: NodeJS.ErrnoException;
   failingContainers?: string[];
+  captureThrows?: boolean;
 } = {}) {
   const root = mkdtempSync(join(tmpdir(), "ronin-cleanup-test-"));
   const cycle = join(root, "cycle");
@@ -25,6 +26,10 @@ function cleanupFixture(options: {
   const deps: CleanupDeps = {
     readLaunch: () => options.launch === undefined ? managedLaunch() : options.launch,
     cycleFor: () => cycle,
+    captureDelivery: (name, worktree, cycleDir) => {
+      calls.push(`capture:${name}:${worktree}:${cycleDir === cycle}`);
+      if (options.captureThrows) throw new Error("boom");
+    },
     removeWorktree: async () => {
       calls.push("worktree");
       return options.worktreeResult ?? { removed: true, kept: false };
@@ -50,7 +55,7 @@ test("cleanupSession: una gestionada limpia contenedores, worktree y cycle dir e
   const fixture = cleanupFixture();
   try {
     const report = await cleanupSession("cowork-clean", fixture.deps);
-    assert.deepEqual(fixture.calls, ["containers:list", "container:remove:container-a", "container:remove:container-b", "worktree", "cycle"]);
+    assert.deepEqual(fixture.calls, ["containers:list", "container:remove:container-a", "container:remove:container-b", "capture:cowork-clean:/worktree:true", "worktree", "cycle"]);
     assert.deepEqual(report, {
       kind: "managed",
       worktree: { status: "removed", path: "/worktree", branch: "ronin/cowork-clean" },
@@ -111,7 +116,7 @@ test("cleanupSession: docker ausente se marca skipped y no detiene el resto", as
   try {
     const report = await cleanupSession("cowork-clean", fixture.deps);
     assert.deepEqual(report.containers, { removed: [], failed: [], skipped: "docker no disponible" });
-    assert.deepEqual(fixture.calls, ["containers:list", "worktree", "cycle"]);
+    assert.deepEqual(fixture.calls, ["containers:list", "capture:cowork-clean:/worktree:true", "worktree", "cycle"]);
     assert.equal(report.worktree.status, "removed");
     assert.equal(report.cycleDir.status, "removed");
   } finally {
@@ -138,4 +143,30 @@ test("matchesSession sólo acepta el nombre exacto o un prefijo separado", () =>
   assert.equal(matchesSession("cfdis", "cfdis"), true);
   assert.equal(matchesSession("cfdis", "my-cfdis"), false);
   assert.equal(matchesSession("cfdis", "cfdiswebhook"), false);
+});
+
+test("cleanupSession: captureDelivery va antes de removeWorktree; si lanza, el reporte no cambia", async () => {
+  const ok = cleanupFixture({ containerIds: [] });
+  const bad = cleanupFixture({ containerIds: [], captureThrows: true });
+  try {
+    const a = await cleanupSession("cowork-clean", ok.deps);
+    const b = await cleanupSession("cowork-clean", bad.deps);
+    assert.ok(ok.calls.indexOf("capture:cowork-clean:/worktree:true") < ok.calls.indexOf("worktree"));
+    assert.ok(bad.calls.indexOf("capture:cowork-clean:/worktree:true") < bad.calls.indexOf("worktree"));
+    assert.deepEqual({ ...b, cycleDir: { ...b.cycleDir, path: "" } }, { ...a, cycleDir: { ...a.cycleDir, path: "" } });
+    assert.equal(b.worktree.status, "removed");
+  } finally {
+    ok.dispose();
+    bad.dispose();
+  }
+});
+
+test("cleanupSession: una sesión ajena no captura entrega", async () => {
+  const f = cleanupFixture({ launch: null });
+  try {
+    await cleanupSession("cowork-x", f.deps);
+    assert.equal(f.calls.some((c) => c.startsWith("capture")), false);
+  } finally {
+    f.dispose();
+  }
 });

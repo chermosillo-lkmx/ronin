@@ -3,6 +3,8 @@ import { existsSync } from "node:fs";
 import { readLaunchRecord } from "./sessions.js";
 import { cycleDirForSession, removeCycleDir } from "./stages.js";
 import { removeWorktree } from "./worktree.js";
+import { recordDelivery } from "./runs/delivery.js";
+import { getJournal } from "./perf/service.js";
 
 /**
  * Limpieza de lo que una sesión GESTIONADA creó al lanzarse: contenedores etiquetados con la
@@ -21,6 +23,8 @@ export interface CleanupReport {
 export interface CleanupDeps {
   readLaunch(name: string): unknown | null;
   cycleFor(name: string): string;
+  /** Guarda en el diario la entrega (PRs y evidencia) antes de que el worktree desaparezca. */
+  captureDelivery?(name: string, worktree: string, cycle: string): void;
   removeWorktree(repoRoot: string, path: string, branch: string): Promise<{ removed: boolean; kept: boolean }>;
   removeCycleDir(cycle: string): void;
   listContainers(session: string): Promise<string[]>;
@@ -83,6 +87,12 @@ export async function cleanupSession(name: string, deps: CleanupDeps): Promise<C
     }
 
     try {
+      deps.captureDelivery?.(name, launch.worktree, cycle);
+    } catch {
+      /* la captura nunca cambia el resultado de la limpieza */
+    }
+
+    try {
       const result = await deps.removeWorktree(launch.cwd, launch.worktree, launch.branch);
       report.worktree = result.removed
         ? { status: "removed", path: launch.worktree, branch: launch.branch }
@@ -125,6 +135,7 @@ function containerRows(output: string): Array<{ id: string; name: string }> {
 export const realCleanupDeps: CleanupDeps = {
   readLaunch: readLaunchRecord,
   cycleFor: cycleDirForSession,
+  captureDelivery: (name, worktree, cycle) => recordDelivery(getJournal(), name, worktree, cycle),
   removeWorktree,
   removeCycleDir,
   listContainers: async (session) => {

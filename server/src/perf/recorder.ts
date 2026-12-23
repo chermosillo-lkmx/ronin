@@ -1,4 +1,4 @@
-import type { StageMeta } from "../runs/model.js";
+import type { Delivery, StageMeta } from "../runs/model.js";
 import type { GateEvent, PerfJournal } from "./journal.js";
 import type { MachineSample } from "./sampler.js";
 
@@ -18,6 +18,8 @@ export interface RecorderDeps {
   readLaunch(session: string): { mode?: string; repo?: string; workflowId?: string; workflowName?: string; createdAt?: number; inputs?: Record<string, string> } | null;
   /** Foto de las etapas del flow del ciclo, para que el reporte no dependa del workflow actual. */
   stageSnapshot?(session: string): StageMeta[];
+  /** Entrega (PRs y resumen) que la sesión lleva hasta ahora; null si aún no hay. */
+  deliveryFor?(session: string): Delivery | null;
   stageKeys(session: string): string[];
   sentinelAt(session: string, stage: string): number | null;
   verifyState(session: string, stage: string): { status: string; attempts: number; durationMs?: number; at?: number; reason?: string } | null;
@@ -57,6 +59,8 @@ export function createPerfRecorder(deps: RecorderDeps): PerfRecorder {
   const closed = new Set<string>();
   const lastStage = new Map<string, number>();
   const gates = new Set<string>();
+  const deliveries = new Map<string, string>();
+  const deliveryKey = (d: { prs: string[]; summary?: string }) => JSON.stringify([d.prs, d.summary ?? null]);
   const gatePids = new Map<string, number[]>();
   /** Sesiones que este proceso vio vivas en tmux; las demás ya estaban cerradas al arrancar. */
   const seenLive = new Set<string>();
@@ -70,6 +74,9 @@ export function createPerfRecorder(deps: RecorderDeps): PerfRecorder {
     else if (ev.type === "close") closed.add(ev.session);
     else if (ev.type === "stage") {
       lastStage.set(`${ev.session}\u0000${ev.stage}`, ev.at);
+      touch(ev.session, ev.at);
+    } else if (ev.type === "delivery") {
+      deliveries.set(ev.session, deliveryKey(ev));
       touch(ev.session, ev.at);
     } else if (ev.type === "gate") {
       gates.add(gateKey(ev.session, ev.stage, ev.endedAt));
@@ -120,7 +127,7 @@ export function createPerfRecorder(deps: RecorderDeps): PerfRecorder {
             ...(launch.workflowName ? { workflowName: launch.workflowName } : {}),
             createdAt: typeof launch.createdAt === "number" ? launch.createdAt : t,
             ...(ticket ? { ticket } : {}),
-            ...(snapshot ? { stages: snapshot } : {}),
+            ...(snapshot && snapshot.length > 0 ? { stages: snapshot } : {}),
           });
           // Volcado inicial: el último veredicto de cada gate que el ciclo ya tenía.
           for (const stage of stages) {
@@ -137,6 +144,20 @@ export function createPerfRecorder(deps: RecorderDeps): PerfRecorder {
           lastStage.set(key, at);
           touch(session, Math.round(at));
           deps.journal.append({ type: "stage", session, stage, at: Math.round(at) });
+        }
+      }
+
+      if (deps.deliveryFor) {
+        for (const session of launched) {
+          if (closed.has(session) || deps.sentinelAt(session, "done") === null) continue;
+          try {
+            const d = deps.deliveryFor(session);
+            if (!d || deliveries.get(session) === deliveryKey(d)) continue;
+            deliveries.set(session, deliveryKey(d));
+            deps.journal.append({ type: "delivery", session, prs: d.prs, ...(d.summary !== undefined ? { summary: d.summary } : {}), at: d.at });
+          } catch {
+            /* sin entrega este tick */
+          }
         }
       }
 

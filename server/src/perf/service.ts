@@ -5,6 +5,7 @@ import { cycleDirForSession, readFlow, readVerifyState, sentinelMtime } from "..
 import { DEFAULT_GATE_RETRIES } from "../verify-driver.js";
 import type { WfStage } from "../workflow.js";
 import { buildReport, reportFrom, type Bucket, type PerfReport } from "./aggregate.js";
+import { extractDelivery, readDeliveryFiles } from "../runs/delivery.js";
 import { createJournal, type PerfJournal } from "./journal.js";
 import { createPerfRecorder, type PerfRecorder } from "./recorder.js";
 import { sampleMachine } from "./sampler.js";
@@ -49,7 +50,7 @@ export function stageSnapshotOf(stages: WfStage[]): StageMeta[] {
 
 let journal: PerfJournal | null = null;
 let recorder: PerfRecorder | null = null;
-const getJournal = (): PerfJournal => (journal ??= createJournal());
+export const getJournal = (): PerfJournal => (journal ??= createJournal());
 
 /** El registrador real (singleton): lo comparten el bucle de muestreo y los ganchos del driver. */
 export function getPerfRecorder(): PerfRecorder {
@@ -65,6 +66,11 @@ export function getPerfRecorder(): PerfRecorder {
       const inv = await readTmuxInventory();
       if (inv.diagnostic) return null;
       return new Set(inv.sessions.filter((x) => x.kind === "managed").map((x) => x.name));
+    },
+    deliveryFor: (s) => {
+      const worktree = (readLaunchRecord(s) as { worktree?: unknown } | null)?.worktree;
+      const texts = readDeliveryFiles(typeof worktree === "string" ? worktree : null, cycleDirForSession(s));
+      return extractDelivery(texts, Date.now());
     },
     sample: sampleMachine,
   }));

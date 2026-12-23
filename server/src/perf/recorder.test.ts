@@ -129,3 +129,31 @@ test("recorder: verdict y override del desenlace llegan al diario", () => {
   assert.equal(gates[0].verdict, "WCAG-GATE: FAIL (x)");
   assert.deepEqual(gates[1].override, { by: "Ana", at: 3 });
 });
+
+test("recorder: foto de etapas vacía no escribe stages en el lanzamiento", async () => {
+  const f = fixture();
+  f.deps.stageSnapshot = () => [];
+  await createPerfRecorder(f.deps).tick();
+  const launch = f.journal.read(0).find((e) => e.type === "launch") as any;
+  assert.equal("stages" in launch, false);
+});
+
+test("recorder: delivery se anota una vez aunque deliveryFor devuelva lo mismo, y se reconstruye al reiniciar", async () => {
+  const f = fixture();
+  f.sentinels.done = f.clock() - 1000;
+  f.deps.stageKeys = () => ["planning", "done"];
+  let d: any = { prs: ["https://github.com/o/r/pull/1"], summary: "ok", at: 5 };
+  f.deps.deliveryFor = () => d;
+  const r = createPerfRecorder(f.deps);
+  await r.tick();
+  f.advance(60_000);
+  await r.tick();
+  const count = () => f.journal.read(0).filter((e) => e.type === "delivery").length;
+  assert.equal(count(), 1);
+  await createPerfRecorder(f.deps).tick();
+  assert.equal(count(), 1);
+  d = { prs: ["https://github.com/o/r/pull/1", "https://github.com/o/r/pull/2"], summary: "ok", at: 6 };
+  f.advance(60_000);
+  await r.tick();
+  assert.equal(count(), 2);
+});

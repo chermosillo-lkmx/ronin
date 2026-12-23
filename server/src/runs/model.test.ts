@@ -213,3 +213,10 @@ test("uncertain: sólo en corridas sin foto, para etapas posteriores que el diar
   assert.equal(stage(snapshot, "security").state, "not-reached");
   assert.ok(snapshot.stages.every((s) => s.uncertain === undefined));
 });
+
+test("buildRun: launch.stages vacío se trata como ausente (camino legado)", () => {
+  const vacio = WIZARD_ACTIONS.map((e) => (e.type === "launch" ? { ...e, stages: [] } : e)) as RunEvent[];
+  const r = run(vacio, "cowork-pw-wizard-actions", PW_STAGES);
+  assert.equal(r.legacyStages, true);
+  assert.ok(r.stages.length > 0);
+});

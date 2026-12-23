@@ -154,7 +154,8 @@ export function buildRun(events: RunEvent[], session: string, current?: StageMet
 
   const journalKeys = dedupe([...stageEvs.map((e) => e.stage), ...gateEvs.map((e) => e.stage)], (k) => k);
   const gateKeys = new Set(gateEvs.map((e) => e.stage));
-  const metas: (StageMeta & { uncertain?: true })[] = launch.stages ?? legacyStages(journalKeys, gateKeys, current);
+  const snapshot = launch.stages && launch.stages.length > 0 ? launch.stages : undefined;
+  const metas: (StageMeta & { uncertain?: true })[] = snapshot ?? legacyStages(journalKeys, gateKeys, current);
 
   const reachedIdx = metas.reduce((max, m, i) => (journalKeys.includes(m.key) ? i : max), -1);
   let blocked: StageMeta | undefined;
@@ -212,7 +213,7 @@ export function buildRun(events: RunEvent[], session: string, current?: StageMet
     ...(blocked ? { blockedAt: blocked.key, blockedLabel: blocked.label } : {}),
     stages,
     ...(delivery ? { delivery } : {}),
-    legacyStages: launch.stages === undefined,
+    legacyStages: snapshot === undefined,
   };
 }
 
