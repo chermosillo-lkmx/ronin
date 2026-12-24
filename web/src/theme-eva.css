@@ -465,3 +465,7 @@
 @media (prefers-reduced-motion: reduce) {
   :root[data-ronin-theme="eva"] .ronin-desktop * { animation: none !important; transition: none !important; }
 }
+
+:root[data-ronin-theme="eva"] .ronin-inspector-resizer { border-radius: 0; }
+:root[data-ronin-theme="eva"] .ronin-inspector-resizer:hover { background: #f08724; opacity: .5; }
+:root[data-ronin-theme="eva"] .ronin-inspector-resizer:focus-visible { outline: 2px solid #f08724; outline-offset: -2px; background: rgba(240, 135, 36, .35); }

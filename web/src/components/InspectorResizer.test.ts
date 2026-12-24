@@ -1,0 +1,40 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createElement } from "react";
+import { renderToString } from "react-dom/server";
+import { InspectorResizer, widthForDrag, widthForKey } from "./InspectorResizer";
+
+const W = 1600;
+
+test("marcado: ARIA completo y sin style=", () => {
+  const html = renderToString(createElement(InspectorResizer, { width: 320, onChange() {}, onReset() {} }));
+  assert.match(html, /role="separator"/);
+  assert.match(html, /aria-orientation="vertical"/);
+  assert.match(html, /aria-label="Ancho del inspector"/);
+  assert.match(html, /aria-valuenow="320"/);
+  assert.match(html, /aria-valuemin="280"/);
+  assert.match(html, /aria-valuemax="/);
+  assert.match(html, /tabindex="0"/);
+  assert.doesNotMatch(html, /style=/);
+});
+
+test("teclas: flechas ±16 (izquierda ensancha)", () => {
+  assert.equal(widthForKey("ArrowLeft", 320, W), 336);
+  assert.equal(widthForKey("ArrowRight", 320, W), 304);
+});
+
+test("teclas: Home/End dan mínimo/máximo, y se acota", () => {
+  assert.equal(widthForKey("Home", 400, W), 280);
+  assert.equal(widthForKey("End", 400, W), Math.min(0.7 * W, W - 314 - 360));
+  assert.equal(widthForKey("ArrowRight", 280, W), 280);
+  assert.equal(widthForKey("ArrowLeft", 526, 1200), 526);
+});
+
+test("teclas: otras teclas no hacen nada", () => {
+  assert.equal(widthForKey("a", 320, W), null);
+});
+
+test("arrastre: mover a la izquierda ensancha", () => {
+  assert.equal(widthForDrag(320, 1000, 940, W), 380);
+  assert.equal(widthForDrag(320, 1000, 1100, W), 280);
+});
