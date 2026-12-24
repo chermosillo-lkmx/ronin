@@ -195,6 +195,8 @@ test("sin-gate: se ve como 'sin revisión', no como pasó, y no cuenta entre los
   assert.match(doc, /<g class="node n-no-gate"/);
   assert.ok(doc.includes("sin revisión (no había qué revisar)"));
   assert.match(doc, /0 de 0 gates alcanzados pasaron/);
+  assert.ok(doc.includes("Se entregó con PR; ningún gate tuvo qué revisar."));
+  assert.ok(!doc.includes("El código pasó los gates"));
 });
 
 test("entregado: 'pasó los gates' sólo si todos los gates alcanzados pasaron", () => {

@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createJournal } from "../perf/journal.js";
-import { createLegacyDelivery, extractDelivery, legacyDelivery, readDeliveryFiles, recordDelivery, runContextOf } from "./delivery.js";
+import { changedPaths, createLegacyDelivery, extractDelivery, legacyDelivery, readDeliveryFiles, recordDelivery, runContextOf } from "./delivery.js";
 
 const FIXTURE = `
 # Evidencia — VIEW-HEADER (cowork-pw-view-header) — dev
@@ -97,10 +97,11 @@ test("evidencia ajena: un EVIDENCIA-*.md ya commiteado en el repo no se atribuye
   const root = mkdtempSync(join(tmpdir(), "delivery-git-"));
   const wt = join(root, "wt");
   mkdirSync(wt);
-  git(wt, ["init", "-q"]);
+  git(wt, ["init", "-q", "-b", "main"]);
   writeFileSync(join(wt, "EVIDENCIA-VIEJA.md"), OLD_PR);
   git(wt, ["add", "."]);
   git(wt, ["commit", "-q", "-m", "viejo"], "2020-01-01T00:00:00Z");
+  git(wt, ["checkout", "-q", "-b", "ronin/corrida"]);
   // El checkout del worktree deja mtime ≈ ahora: el mtime solo no basta.
   const run = { createdAt: Date.now() - 60_000 };
   const cycle = join(root, "cycle");
@@ -171,4 +172,93 @@ test("runContextOf: createdAt e inputs.ticket del launch.json; si no, null", () 
   assert.equal(runContextOf({ inputs: {} }), null);
   assert.equal(runContextOf(null), null);
   assert.equal(runContextOf("x"), null);
+});
+
+test("I-1: evidencia commiteada por upstream y mezclada después del lanzamiento no es de la corrida", () => {
+  const root = mkdtempSync(join(tmpdir(), "delivery-upstream-"));
+  const up = join(root, "up");
+  mkdirSync(up);
+  git(up, ["init", "-q", "-b", "main"]);
+  writeFileSync(join(up, "README.md"), "x\n");
+  git(up, ["add", "."]);
+  git(up, ["commit", "-q", "-m", "base"], "2020-01-01T00:00:00Z");
+  const wt = join(root, "wt");
+  execFileSync("git", ["clone", "-q", up, wt], { stdio: "ignore" });
+  git(wt, ["checkout", "-q", "-b", "ronin/corrida"]);
+  const run = { createdAt: Date.now() - 60_000 };
+  writeFileSync(join(wt, "EVIDENCIA-PROPIA.md"), NEW_PR);
+  git(wt, ["add", "EVIDENCIA-PROPIA.md"]);
+  git(wt, ["commit", "-q", "-m", "evidencia propia"]);
+  // Otra sesión entrega en upstream después del lanzamiento; la corrida lo mezcla.
+  writeFileSync(join(up, "EVIDENCIA-OTHER.md"), OLD_PR);
+  git(up, ["add", "."]);
+  git(up, ["commit", "-q", "-m", "evidencia de otra sesión"]);
+  git(wt, ["fetch", "-q", "origin"]);
+  git(wt, ["merge", "-q", "--no-edit", "origin/main"]);
+  assert.deepEqual(readDeliveryFiles(wt, join(root, "cycle"), run), [NEW_PR]);
+});
+
+test("I-1: sin base determinable, los archivos commiteados sin cambios se excluyen", () => {
+  const root = mkdtempSync(join(tmpdir(), "delivery-nobase-"));
+  const wt = join(root, "wt");
+  mkdirSync(wt);
+  git(wt, ["init", "-q", "-b", "trabajo"]);
+  writeFileSync(join(wt, "EVIDENCIA-PROPIA.md"), NEW_PR);
+  git(wt, ["add", "."]);
+  git(wt, ["commit", "-q", "-m", "evidencia"]);
+  assert.deepEqual(readDeliveryFiles(wt, join(root, "cycle"), { createdAt: Date.now() - 60_000 }), []);
+  // Con la base registrada en launch.json (antes del commit), sí es propia.
+  git(wt, ["checkout", "-q", "--orphan", "base-vacia"]);
+  git(wt, ["rm", "-rq", "--cached", "."]);
+  git(wt, ["commit", "-q", "--allow-empty", "-m", "base"]);
+  const base = execFileSync("git", ["-C", wt, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+  git(wt, ["checkout", "-q", "-f", "trabajo"]);
+  git(wt, ["merge", "-q", "--allow-unrelated-histories", "--no-edit", base]);
+  assert.deepEqual(readDeliveryFiles(wt, join(root, "cycle"), { createdAt: Date.now() - 60_000, base }), [NEW_PR]);
+});
+
+test("runContextOf: base registrada (baseCommit o baseRef) del launch.json", () => {
+  assert.deepEqual(runContextOf({ createdAt: 5, baseCommit: "abc123" }), { createdAt: 5, base: "abc123" });
+  assert.deepEqual(runContextOf({ createdAt: 5, baseRef: "origin/develop" }), { createdAt: 5, base: "origin/develop" });
+});
+
+test("M-1: la forma corta rechaza enlaces markdown, archivos, parámetros y referencias de cierre", () => {
+  for (const text of ["[texto](guia/setup#2)", "docs/guia.md#12", "ver ?ref=o/r#3", "closes o/r#45", "Fixes: o/r#46", "esto resolves the o/r#47", "src/app.ts#3", "[o/r#9]"]) {
+    assert.deepEqual(extractDelivery([text], 1)!.prs, [], text);
+  }
+  assert.deepEqual(extractDelivery(["PR chermosillo-lkmx/app#112"], 1)!.prs, ["https://github.com/chermosillo-lkmx/app/pull/112"]);
+  assert.deepEqual(extractDelivery(["liebre-ai/ant-liebre-api#2324"], 1)!.prs, ["https://github.com/liebre-ai/ant-liebre-api/pull/2324"]);
+});
+
+test("M-3: el ticket debe terminar en un separador: PW-1 no elige EVIDENCIA-PW-12.md", () => {
+  const root = mkdtempSync(join(tmpdir(), "delivery-ticket2-"));
+  const wt = join(root, "wt");
+  mkdirSync(wt);
+  writeFileSync(join(wt, "EVIDENCIA-PW-12.md"), OLD_PR);
+  writeFileSync(join(wt, "EVIDENCIA-PW-1.md"), NEW_PR);
+  const run = { createdAt: Date.now() - 60_000, ticket: "PW-1" };
+  assert.deepEqual(readDeliveryFiles(wt, join(root, "cycle"), run), [NEW_PR]);
+  writeFileSync(join(wt, "EVIDENCIA-PW-1.md"), "");
+  const solo12 = mkdtempSync(join(tmpdir(), "delivery-ticket3-"));
+  writeFileSync(join(solo12, "EVIDENCIA-PW-12.md"), OLD_PR);
+  writeFileSync(join(solo12, "EVIDENCIA-OTRO.md"), NEW_PR);
+  assert.equal(readDeliveryFiles(solo12, join(root, "cycle"), run).length, 2, "sin archivo del ticket, no se prefiere PW-12");
+});
+
+test("M-4: status --porcelain -z con renombres: el origen no lleva prefijo XY", () => {
+  assert.deepEqual(
+    [...changedPaths("R  EVIDENCIA-B.md\0EVIDENCIA-C.md\0 M EVIDENCIA-D.md\0C  EVIDENCIA-E.md\0EVIDENCIA-F.md\0?? EVIDENCIA-G.md\0")].sort(),
+    ["EVIDENCIA-B.md", "EVIDENCIA-D.md", "EVIDENCIA-E.md", "EVIDENCIA-G.md"],
+  );
+});
+
+test("resumen: se saltan los encabezados y se reconoce **Verdict:** / ## Verdict / **Veredicto:**", () => {
+  const wcag = "## Evidence (local)\n\n**Verdict:** done. PR chermosillo-lkmx/app#112 is merged.\n\n**Root causes**\n- x\n";
+  const d = extractDelivery([wcag], 1)!;
+  assert.equal(d.summary, "done. PR chermosillo-lkmx/app#112 is merged.");
+  assert.deepEqual(d.prs, ["https://github.com/chermosillo-lkmx/app/pull/112"]);
+  assert.equal(extractDelivery(["# Título\n\n## Verdict\nListo y entregado.\n## Otro\nno"], 1)!.summary, "Listo y entregado.");
+  assert.equal(extractDelivery(["# Título\n\nIntro.\n\n**Veredicto:** Entregado sin cambios."], 1)!.summary, "Entregado sin cambios.");
+  assert.equal(extractDelivery(["# Sólo encabezado\n\n## Otro\n\nPrimer texto real."], 1)!.summary, "Primer texto real.");
+  assert.equal(extractDelivery(["## Veredicto\n### Listo\nhecho"], 1)!.summary, "Listo\nhecho");
 });

@@ -239,9 +239,11 @@ ${facts}</section>`;
     case "delivered":
       return h`<section class="verdict v-ok">
 <p class="big">${OUTCOME_LABEL.delivered}</p>
-<p class="sub">${notGreen === 0
-  ? "El código pasó los gates que se corrieron y se entregó con PR."
-  : `Se entregó con PR; ${notGreen} gate(s) no quedaron en verde — ver detalle por gate.`}</p>
+<p class="sub">${gates.length === 0
+  ? "Se entregó con PR; ningún gate tuvo qué revisar."
+  : notGreen === 0
+    ? "El código pasó los gates que se corrieron y se entregó con PR."
+    : `Se entregó con PR; ${notGreen} gate(s) no quedaron en verde — ver detalle por gate.`}</p>
 ${facts}</section>`;
     case "done-no-pr":
       return h`<section class="verdict v-neutral">
