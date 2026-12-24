@@ -23,6 +23,9 @@ export interface BuilderSupervisorDeps {
 const BACKOFF_START_MS = 1_000;
 const BACKOFF_MAX_MS = 60_000;
 const STABLE_MS = 60_000;
+const HEALTH_INTERVAL_MS = 15_000;
+const RETRY_MIN_MS = 60_000;
+const KILL_GRACE_MS = 3_000;
 const READY_ATTEMPTS = 40;
 const READY_INTERVAL_MS = 250;
 
@@ -66,6 +69,9 @@ export function createBuilderSupervisor(deps: BuilderSupervisorDeps) {
   let restartTimer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
   let attempt = 0;
+  let healthTimer: ReturnType<typeof setTimeout> | undefined;
+  let lastLaunchAt = Number.NEGATIVE_INFINITY;
+  let ticking = false;
 
   const fail = (message: string) => { state = "failed"; error = message; };
 
@@ -108,22 +114,60 @@ export function createBuilderSupervisor(deps: BuilderSupervisorDeps) {
     await waitReady(proc);
   }
 
+  /** Camino común de arranque: carpeta, ¿ya responde alguien?, si no lanzar el propio. */
+  async function begin(): Promise<void> {
+    lastLaunchAt = now();
+    if (!dirExists(deps.dir)) { fail(`no existe la carpeta del builder: ${deps.dir}`); return; }
+    if (await deps.probe()) { state = "running-external"; error = undefined; return; }
+    if (stopped) return;
+    await spawnChild();
+  }
+
+  function armHealth(): void {
+    if (healthTimer) unschedule(healthTimer);
+    healthTimer = schedule(() => { healthTimer = undefined; void tick(); }, HEALTH_INTERVAL_MS);
+  }
+
+  /** Vigilancia cada 15 s: relanza si el externo murió, marca colgado al propio y se recupera. */
+  async function tick(): Promise<void> {
+    if (stopped || ticking) return;
+    ticking = true;
+    try {
+      if (state === "running-external") {
+        if (!(await deps.probe()) && !stopped && !child) await spawnChild();
+      } else if (state === "running-own") {
+        if (!(await deps.probe()) && !stopped && child) fail("no responde");
+      } else if (state === "failed") {
+        if (child) {
+          if (await deps.probe()) { if (!stopped && child) { state = "running-own"; error = undefined; } }
+        } else if (now() - lastLaunchAt >= RETRY_MIN_MS) {
+          await begin();
+        }
+      }
+    } catch (e) { fail((e as Error).message); }
+    finally { ticking = false; if (!stopped) armHealth(); }
+  }
+
   return {
     async start(): Promise<void> {
       stopped = false;
-      if (!dirExists(deps.dir)) { fail(`no existe la carpeta del builder: ${deps.dir}`); return; }
-      if (await deps.probe()) { state = "running-external"; error = undefined; return; }
-      if (stopped) return;
-      await spawnChild();
+      armHealth();
+      await begin();
     },
     stop(): void {
       stopped = true;
+      if (healthTimer) { unschedule(healthTimer); healthTimer = undefined; }
       if (restartTimer) { unschedule(restartTimer); restartTimer = undefined; }
       const own = child;
       child = undefined;
       state = "stopped";
       error = undefined;
-      own?.kill("SIGTERM");
+      if (!own) return;
+      let exited = false;
+      own.once("exit", () => { exited = true; });
+      own.kill("SIGTERM");
+      // Sin `detached`: si Ronin muere a la fuerza no hay quien limpie, así que se escala a SIGKILL.
+      schedule(() => { if (!exited) own.kill("SIGKILL"); }, KILL_GRACE_MS);
     },
     status(): BuilderStatus {
       return { state, dir: deps.dir, ...(error ? { error } : {}), hint };
