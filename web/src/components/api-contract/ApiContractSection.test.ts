@@ -78,7 +78,7 @@ test("builder que no responde al leer el módulo: error y pista", () => {
 });
 
 test("`module`: resumen, notas, hilo, listas con estado y enlaces al builder", () => {
-  const html = render(contractFixture(), moduleFixture());
+  const html = render(contractFixture({ builderUrl: "http://127.0.0.1:9123" }), moduleFixture());
   const plain = text(html);
   assert.match(html, /LIE-321 Rellenos/);
   assert.match(html, /Rellena asientos\./);
@@ -88,7 +88,8 @@ test("`module`: resumen, notas, hilo, listas con estado y enlaces al builder", (
   assert.match(plain, /En revisión/);
   assert.match(plain, /Aprobado/);
   assert.match(plain, /fill/);
-  assert.match(html, /href="http:\/\/127\.0\.0\.1:8071\/#lie_321\/fills_search"[^>]*target="_blank"[^>]*>Abrir en el builder/);
+  assert.match(html, /href="http:\/\/127\.0\.0\.1:9123\/#lie_321\/fills_search"[^>]*target="_blank"[^>]*>Abrir en el builder/);
+  assert.doesNotMatch(html, /8071/);
   assert.match(plain, /2 pendientes/);
 });
 
@@ -170,12 +171,12 @@ test("`change` sin `current`: «El agente no publicó cómo es hoy»", () => {
 });
 
 test("tabla elegida: columnas, cambio contra la base y enlace al builder", () => {
-  const html = render(contractFixture(), moduleFixture(), { initialSelected: "t:line" });
+  const html = render(contractFixture({ builderUrl: "http://127.0.0.1:9123" }), moduleFixture(), { initialSelected: "t:line" });
   const plain = text(html);
   assert.match(plain, /line/);
   assert.match(plain, /amount/);
   assert.match(html, /aria-hidden="true">−<\/span><span class="ron-sr">quitado<\/span>/);
-  assert.match(html, /href="http:\/\/127\.0\.0\.1:8071\/#lie_321\/t:line"/);
+  assert.match(html, /href="http:\/\/127\.0\.0\.1:9123\/#lie_321\/t:line"/);
 });
 
 test("no style= in markup, en ningún estado", () => {
@@ -244,4 +245,18 @@ test("el kanji EVA queda fuera del nombre accesible del encabezado", () => {
 test("`skip` rechazado por `david` dice César", () => {
   const plain = text(render(contractFixture({ kind: "skip", reason: "Sólo cambia una consulta interna", rejected: { reason: "sí cambia", by: "david", at: 1 } } as never)));
   assert.match(plain, /Rechazado por César: sí cambia/);
+});
+
+test("EVA no pone en mayúsculas las rutas (distinguen mayúsculas) y los estilos de casilla quedan dentro de .ron-contract", async () => {
+  const { readFileSync } = await import("node:fs");
+  const css = readFileSync(new URL("./api-contract.css", import.meta.url), "utf8");
+  const rule = /:root\[data-ronin-theme="eva"\] \.ron-contract :is\(([^)]*)\) \{([^}]*)\}/g;
+  const literal = [...css.matchAll(rule)].find((match) => /text-transform:\s*none/.test(match[2]));
+  assert.ok(literal, "regla EVA con text-transform: none");
+  for (const target of [".ron-contract-detail-title code", ".ron-contract-item-path", ".ron-contract-cvn code"]) {
+    assert.ok(literal[1].split(",").map((s) => s.trim()).includes(target), target);
+  }
+  assert.match(literal[2], /letter-spacing:\s*normal/);
+  // Ninguna regla de .ron-ce-check sin el prefijo de la sección.
+  assert.doesNotMatch(css, /(^|\n|\})\s*\.ron-ce-check/);
 });

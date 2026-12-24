@@ -274,6 +274,9 @@
   background: var(--eva-hazard);
 }
 :root[data-ronin-theme="eva"] .ronin-view-header > div { min-width: 0; }
+/* El título va en una línea con elipsis; no debe empujar las acciones fuera: ambos envuelven. */
+:root[data-ronin-theme="eva"] .ronin-view-header > div:first-child { flex: 1 1 200px; }
+:root[data-ronin-theme="eva"] .ronin-header-actions { flex-wrap: wrap; justify-content: flex-end; row-gap: 6px; }
 :root[data-ronin-theme="eva"] .ronin-view-header h1 { overflow: hidden; font-size: 24px; line-height: 1.1; text-overflow: ellipsis; white-space: nowrap; }
 :root[data-ronin-theme="eva"] .ronin-context-head :is(h1, h2) { margin: 4px 0 6px; font-size: 20px; line-height: 1.05; }
 :root[data-ronin-theme="eva"] .ronin-view-header p { color: var(--eu-muted); font-size: 11.5px; letter-spacing: 0.02em; }

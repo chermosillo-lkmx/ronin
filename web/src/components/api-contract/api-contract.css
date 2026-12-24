@@ -133,6 +133,8 @@
 :root[data-ronin-theme="eva"] .ron-contract h5 { color: var(--eu-muted); }
 :root[data-ronin-theme="eva"] .ron-contract-item.selected { border-color: var(--eu-accent); background: var(--color-accent-900); box-shadow: inset 2px 0 0 var(--eu-accent); }
 :root[data-ronin-theme="eva"] .ron-contract-builder-link { color: var(--eu-accent); }
+/* Rutas y nombres son literales que distinguen mayúsculas: el telop en mayúsculas de EVA no los toca. */
+:root[data-ronin-theme="eva"] .ron-contract :is(.ron-contract-detail-title code, .ron-contract-item-path, .ron-contract-cvn code, .ron-contract-cvn li, .ron-contract-service code, .ron-ce h5) { text-transform: none; letter-spacing: normal; }
 :root[data-ronin-theme="eva"] .ron-contract :is(a, button, pre):focus-visible { outline-color: var(--eu-accent); }
 :root[data-ronin-theme="eva"] .ron-contract-revdiff, :root[data-ronin-theme="eva"] .ron-contract-cvn { border-color: var(--eu-border-soft); }
 :root[data-ronin-theme="eva"] .ron-contract-thread li.is-cesar { border-left-color: var(--eu-accent); }
@@ -172,9 +174,9 @@
 .ron-ce-rows > legend, .ron-ce-group > legend { padding: 0 4px; color: var(--color-neutral-400); font-size: 10.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
 .ron-ce-row { margin: 0; padding: 6px; border: 1px dashed var(--color-divider); border-radius: var(--radius-sm); display: grid; grid-template-columns: 1fr; gap: 4px; align-items: end; min-width: 0; }
 .ron-ce-row > legend { padding: 0 4px; color: var(--color-neutral-500); font-size: 10.5px; }
-.ron-ce-check { display: flex; align-items: center; gap: 6px; min-height: 24px; }
-.ron-ce-check input { width: 16px; height: 16px; margin: 4px; accent-color: var(--color-accent); }
-.ron-ce-check label { min-height: 24px; display: inline-flex; align-items: center; color: var(--color-neutral-300); font-size: 11.5px; cursor: pointer; }
+.ron-contract .ron-ce-check { display: flex; align-items: center; gap: 6px; min-height: 24px; }
+.ron-contract .ron-ce-check input { width: 16px; height: 16px; margin: 4px; accent-color: var(--color-accent); }
+.ron-contract .ron-ce-check label { min-height: 24px; display: inline-flex; align-items: center; color: var(--color-neutral-300); font-size: 11.5px; cursor: pointer; }
 .ron-ce-buttons { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .ron-contract .ron-ce-buttons .n-btn, .ron-contract .ron-ce-small, .ron-ca .n-btn { min-height: 28px; min-width: 24px; margin-top: 0; padding: 4px 10px; font-size: 12px; }
 .ron-contract .ron-ce-small { justify-self: start; align-self: flex-start; }
@@ -198,7 +200,7 @@
 :root[data-ronin-theme="eva"] .ron-ce h5, :root[data-ronin-theme="eva"] .ron-ce-conflict h6 { color: var(--eu-accent); }
 :root[data-ronin-theme="eva"] .ron-contract :is(.ron-ce-buttons, .ron-ca, .ron-cc) .n-btn { white-space: normal; text-align: center; }
 :root[data-ronin-theme="eva"] .ron-contract :is(summary, h6, .ron-ce-form-error):focus-visible { outline-color: var(--eu-accent); }
-:root[data-ronin-theme="eva"] .ron-ce-check input { accent-color: var(--eu-accent); }
+:root[data-ronin-theme="eva"] .ron-contract .ron-ce-check input { accent-color: var(--eu-accent); }
 
 @media (prefers-reduced-motion: reduce) {
   .ron-contract *, .ron-contract-badge { transition: none !important; animation: none !important; }
@@ -209,6 +211,6 @@
 .ron-contract .ron-ce-input { box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; }
 .ron-contract textarea.ron-ce-input { resize: vertical; }
 .ron-contract-cvn-col, .ron-contract-diff li, .ron-contract-columns li { min-width: 0; overflow-wrap: anywhere; }
-.ron-ce-check input:focus-visible { outline-offset: 0; }
+.ron-contract .ron-ce-check input:focus-visible { outline-offset: 0; }
 .ron-contract .ron-contract-toggle { min-height: 24px; min-width: 24px; }
 :root[data-ronin-theme="eva"] .ron-contract :is(input, textarea, select):focus-visible { outline-color: var(--eu-accent); }

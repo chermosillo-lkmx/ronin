@@ -60,6 +60,21 @@ test("el diálogo de rechazo exige un motivo", () => {
   assert.match(filled, /solo cambia la lógica interna del cálculo/);
 });
 
+test("el error de rechazar skip se ve dentro del diálogo (no detrás del fondo modal)", () => {
+  const props = { skip: SNAPSHOT.skips[0]!, reason: "falta x", busy: false, onReason: () => {}, onCancel: () => {}, onConfirm: () => {} };
+  const ok = renderToStaticMarkup(createElement(SkipRejectDialog, props));
+  assert.doesNotMatch(ok, /role="alert"/);
+  assert.doesNotMatch(ok, /aria-describedby/);
+  const html = renderToStaticMarkup(createElement(SkipRejectDialog, { ...props, error: "HTTP 409: ya pasó la etapa PR" }));
+  const dialog = html.slice(html.indexOf('role="dialog"'));
+  assert.match(dialog, /<p[^>]*id="ron-gates-skip-error"[^>]*role="alert"[^>]*>HTTP 409: ya pasó la etapa PR<\/p>/);
+  assert.match(dialog, /<textarea(?=[^>]*aria-describedby="ron-gates-skip-error")(?=[^>]*aria-invalid="true")/);
+  const source = readFileSync(new URL("./GatesScreen.tsx", import.meta.url), "utf8");
+  assert.match(source, /error=\{skipError\}/, "GatesScreen pasa el error al diálogo");
+  const section = readFileSync(new URL("../components/api-contract/ApiContractSection.tsx", import.meta.url), "utf8");
+  assert.match(section, /error=\{error\}/, "SkipView pasa el error al diálogo");
+});
+
 test("los diálogos de gates usan el manejo de foco compartido (Escape, Tab atrapado, foco de vuelta)", () => {
   const source = readFileSync(new URL("./GatesScreen.tsx", import.meta.url), "utf8");
   const dialogs = source.match(/<section ref=\{focus\.ref\} onKeyDown=\{focus\.onKeyDown\}[^>]*role="dialog" aria-modal="true"/g) ?? [];

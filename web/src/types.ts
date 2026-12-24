@@ -141,6 +141,8 @@ export type SessionContract = ContractState & {
   repo?: string;
   isApiRepo: boolean;
   builder: BuilderStatus;
+  /** Origen de la UI del builder (`http://127.0.0.1:<puerto>`), del `config.json` de su carpeta. */
+  builderUrl?: string;
   serviceUrl?: string;
 };
 

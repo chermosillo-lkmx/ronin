@@ -182,3 +182,14 @@ test("SessionInspector: con skills muestra el estado de la parte de skill y el b
   assert.match(html, /Proponer skill/);
   assert.doesNotMatch(renderToString(createElement(SessionInspector, { session: sessionFixture(), diagnostic: null })), /Proponer skill/);
 });
+
+test("cabecera de sesión: título y acciones envuelven (no recortan «Inspector») en Nocturne y EVA", () => {
+  const shell = readFileSync(new URL("../../ronin-shell.css", import.meta.url), "utf8");
+  const eva = readFileSync(new URL("../../theme-eva.css", import.meta.url), "utf8");
+  assert.match(shell, /\.ronin-view-header \{[^}]*flex-wrap: wrap/);
+  assert.match(shell, /\.ronin-view-header > div:first-child \{[^}]*min-width: 0/);
+  assert.match(shell, /\.ronin-header-actions \{[^}]*flex-wrap: wrap[^}]*\}/);
+  // EVA: el título no fuerza su ancho (nowrap) por encima del de las acciones.
+  assert.match(eva, /:root\[data-ronin-theme="eva"\] \.ronin-view-header > div:first-child \{[^}]*flex: 1 1 \d+px/);
+  assert.match(eva, /:root\[data-ronin-theme="eva"\] \.ronin-header-actions \{[^}]*flex-wrap: wrap/);
+});

@@ -53,3 +53,22 @@ test("el separador queda fuera del contenedor con scroll", async () => {
   assert.ok(resizer > -1 && scroll > resizer);
   assert.match(src, /<\/ViewErrorBoundary><\/div><\/aside>/);
 });
+
+test("desmontar a media arrastre quita data-resizing de .ronin-desktop", async () => {
+  const { cleanupResizing } = await import("./InspectorResizer");
+  const removed: string[] = [];
+  const desktop = { removeAttribute: (name: string) => { removed.push(name); } };
+  const drag = { current: { x: 1000, width: 320, last: 380 } as { x: number; width: number; last: number } | null };
+  const held = { current: desktop as typeof desktop | null };
+  cleanupResizing(drag, held);
+  assert.deepEqual(removed, ["data-resizing"]);
+  assert.equal(drag.current, null);
+  assert.equal(held.current, null);
+  // Sin arrastre en curso no toca nada.
+  cleanupResizing(drag, { current: desktop });
+  assert.deepEqual(removed, ["data-resizing"]);
+  // Y el componente lo llama al desmontarse.
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("./InspectorResizer.tsx", import.meta.url), "utf8");
+  assert.match(src, /useEffect\(\(\) => \(\) => cleanupResizing\(drag, desktop\), \[\]\)/);
+});

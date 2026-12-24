@@ -6,6 +6,7 @@ import { contractDrafts, type DraftStore } from "./contract-drafts";
 import { ALREADY_REJECTED_MESSAGE, AFTER_PR_MESSAGE, apiStageStatus, commentAuthor, domId, hasApiDesignStage, pendingForCesar } from "./contract-model";
 import { contractPending, pendingBadgeText } from "./contract-pending";
 import { ModuleActions } from "./ContractActions";
+import { BuilderOriginContext } from "./contract-parts";
 import { EndpointView } from "./EndpointView";
 import { ModuleOverview } from "./ModuleOverview";
 import { TableView } from "./TableView";
@@ -90,7 +91,9 @@ function SectionBody({ session, snapshot, refresh, initialSelected, initialCheck
   // así no se pierde la elección, el toggle abierto ni el foco.
   return <>
     {stale}
-    <ModuleBody session={session.name} module={snapshot.module} initialSelected={initialSelected} initialCheck={initialCheck} drafts={drafts} actions={actions} refresh={refresh} />
+    <BuilderOriginContext.Provider value={contract.builderUrl}>
+      <ModuleBody session={session.name} module={snapshot.module} initialSelected={initialSelected} initialCheck={initialCheck} drafts={drafts} actions={actions} refresh={refresh} />
+    </BuilderOriginContext.Provider>
   </>;
 }
 
@@ -147,14 +150,15 @@ function SkipView({ session, contract, onRejected }: {
       className="n-btn n-btn-danger"
       disabled={!!blocked}
       aria-describedby={blocked ? blockedId : undefined}
-      onClick={() => { setReason(""); setOpen(true); }}
+      onClick={() => { setReason(""); setError(null); setOpen(true); }}
     >Rechazar skip</button>
     {blocked && <p id={blockedId} className="ron-contract-muted">{blocked}</p>}
-    {error && <p className="ron-contract-error" role="alert">{error}</p>}
+    {error && !open && <p className="ron-contract-error" role="alert">{error}</p>}
     {open && <SkipRejectDialog
       skip={{ session, reason: contract.reason, rejectable: true }}
       reason={reason}
       busy={busy}
+      error={error}
       onReason={setReason}
       onCancel={() => setOpen(false)}
       onConfirm={() => void confirm()}

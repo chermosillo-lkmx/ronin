@@ -16,10 +16,15 @@ test("changeAuthor: César si el último historial es de `david`; si no, el agen
   assert.equal(changeAuthor([]), "el agente");
 });
 
-test("builderUrl: el ancla del builder es #<módulo>/<endpoint o t:tabla>", () => {
-  assert.equal(builderUrl("lie_321"), "http://127.0.0.1:8071/#lie_321");
-  assert.equal(builderUrl("lie_321", "fills_search"), "http://127.0.0.1:8071/#lie_321/fills_search");
-  assert.equal(builderUrl("lie_321", "t:journal_entry"), "http://127.0.0.1:8071/#lie_321/t:journal_entry");
+test("builderUrl: el origen lo dice el server (puerto del config.json); el ancla es #<módulo>/<endpoint o t:tabla>", () => {
+  const origin = "http://127.0.0.1:9123";
+  assert.equal(builderUrl(origin, "lie_321"), "http://127.0.0.1:9123/#lie_321");
+  assert.equal(builderUrl(origin, "lie_321", "fills_search"), "http://127.0.0.1:9123/#lie_321/fills_search");
+  assert.equal(builderUrl(origin, "lie_321", "t:journal_entry"), "http://127.0.0.1:9123/#lie_321/t:journal_entry");
+  // Sólo loopback; cualquier otra cosa (o nada) → sin enlace.
+  for (const bad of [undefined, "", "http://evil.com:8071", "javascript:alert(1)", "http://127.0.0.1:8071/x"]) {
+    assert.equal(builderUrl(bad, "lie_321"), null, String(bad));
+  }
 });
 
 test("openApiLine: coincide sin nada pendiente de comparar", () => {

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { cancelGate, getGates, passGate, rejectSkip } from "../api";
 import { confirmText, formatElapsed, laneLabel, slotSummary, type ConfirmGate, type GateAction } from "../components/gates/model";
 import { useDialogFocus } from "../components/dialog-focus";
@@ -17,6 +17,7 @@ export function GatesScreen({ initial }: { initial?: GatesSnapshot }) {
   const [acting, setActing] = useState(false);
   const [skipTarget, setSkipTarget] = useState<GateSkipView | null>(null);
   const [skipReason, setSkipReason] = useState("");
+  const [skipError, setSkipError] = useState<string | null>(null);
 
   const load = async () => {
     try {
@@ -65,6 +66,7 @@ export function GatesScreen({ initial }: { initial?: GatesSnapshot }) {
 
   const openSkip = (skip: GateSkipView) => {
     setSkipReason("");
+    setSkipError(null);
     setSkipTarget(skip);
   };
 
@@ -72,14 +74,15 @@ export function GatesScreen({ initial }: { initial?: GatesSnapshot }) {
     const reason = skipReason.trim();
     if (!skipTarget || !reason) return;
     setActing(true);
-    setError(null);
+    setSkipError(null);
     try {
       await rejectSkip(skipTarget.session, reason);
       setSkipTarget(null);
       setSkipReason("");
       await load();
     } catch (failure) {
-      setError((failure as Error).message);
+      // Dentro del diálogo: detrás del fondo modal nadie lo vería.
+      setSkipError((failure as Error).message);
     } finally {
       setActing(false);
     }
@@ -189,6 +192,7 @@ export function GatesScreen({ initial }: { initial?: GatesSnapshot }) {
       skip={skipTarget}
       reason={skipReason}
       busy={acting}
+      error={skipError}
       onReason={setSkipReason}
       onCancel={() => setSkipTarget(null)}
       onConfirm={() => void confirmSkip()}
@@ -220,16 +224,21 @@ function GateDialog({ confirmation, busy, onCancel, onConfirm }: { confirmation:
 }
 
 /** Confirmación de «Rechazar skip»: el motivo es obligatorio y le llega tal cual al worker. */
-export function SkipRejectDialog({ skip, reason, busy, onReason, onCancel, onConfirm }: {
+export function SkipRejectDialog({ skip, reason, busy, error, onReason, onCancel, onConfirm }: {
   skip: GateSkipView;
   reason: string;
   busy: boolean;
+  /** Fallo del último intento; se anuncia dentro del diálogo y el foco vuelve al motivo. */
+  error?: string | null;
   onReason: (reason: string) => void;
   onCancel: () => void;
   onConfirm: () => void;
 }) {
   const ready = reason.trim().length > 0;
   const focus = useDialogFocus<HTMLElement>(() => { if (!busy) onCancel(); });
+  const field = useRef<HTMLTextAreaElement>(null);
+  // El botón se deshabilita mientras se aplica y suelta el foco: con error, vuelve al motivo.
+  useEffect(() => { if (error && !busy) field.current?.focus(); }, [error, busy]);
   return <div className="ron-cfg-backdrop" role="presentation">
     <section ref={focus.ref} onKeyDown={focus.onKeyDown} className="ron-cfg-dialog ron-gates-dialog" role="dialog" aria-modal="true" aria-labelledby="ron-gates-skip-title">
       <header><div>
@@ -239,8 +248,11 @@ export function SkipRejectDialog({ skip, reason, busy, onReason, onCancel, onCon
       <form className="ron-gates-skip-form" onSubmit={(event) => { event.preventDefault(); if (ready && !busy) onConfirm(); }}>
         <label htmlFor="ron-gates-skip-reason">Motivo (obligatorio)</label>
         <textarea
+          ref={field}
           id="ron-gates-skip-reason"
           className="input"
+          aria-describedby={error ? "ron-gates-skip-error" : undefined}
+          aria-invalid={error ? true : undefined}
           required
           maxLength={500}
           value={reason}
@@ -248,6 +260,7 @@ export function SkipRejectDialog({ skip, reason, busy, onReason, onCancel, onCon
           placeholder="Qué rutas, bodies o respuestas sí cambian"
           autoFocus
         />
+        {error && <p id="ron-gates-skip-error" className="ron-msg err" role="alert">{error}</p>}
         <footer>
           <button type="button" className="n-btn n-btn-secondary" onClick={onCancel} disabled={busy}>Volver</button>
           <button type="submit" className="n-btn n-btn-danger" disabled={busy || !ready}>{busy ? "Aplicando…" : "Rechazar skip"}</button>

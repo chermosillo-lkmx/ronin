@@ -80,3 +80,9 @@ textarea.ron-skill-raw { resize: vertical; }
 @media (max-width: 720px) { .ron-main-health { min-height: 32px; }.ron-main-health > header, .ron-main-health-row { padding-inline: 9px; }.ron-main-health-row { gap: 6px; } }
 
 .ronin-inspector-scroll { flex: 1; min-width: 0; min-height: 0; overflow: auto; }.ronin-inspector-resizer { position: absolute; top: 0; bottom: 0; left: 0; z-index: 2; width: 8px; cursor: col-resize; touch-action: none; background: transparent; }.ronin-inspector-resizer:hover { background: var(--color-accent-700); }.ronin-inspector-resizer:focus-visible { outline: 2px solid var(--color-accent-300); outline-offset: -2px; background: var(--color-accent-700); }.ronin-desktop[data-resizing] { user-select: none; cursor: col-resize; }.ronin-desktop[data-resizing] iframe { pointer-events: none; }
+
+/* Cabecera de vista: con el inspector ancho, título y acciones envuelven en vez de recortarse («Inspector» siempre visible). */
+.ronin-view-header { flex-wrap: wrap; row-gap: 6px; }
+.ronin-view-header > div:first-child { min-width: 0; flex: 1 1 200px; }
+.ronin-heading-line { min-width: 0; flex-wrap: wrap; }
+.ronin-header-actions { flex-wrap: wrap; justify-content: flex-end; min-width: 0; }

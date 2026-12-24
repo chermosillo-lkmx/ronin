@@ -1,7 +1,5 @@
 import type { BuilderHistoryEntry, BuilderItemStatus, BuilderModule, OpenApiCheck, SessionFlow, UncheckedAspect } from "../../types";
 
-/** Raíz de la UI del builder; su ancla es `#<módulo>/<endpoint o t:tabla>` (static/index.html). */
-export const BUILDER_ORIGIN = "http://127.0.0.1:8071";
 export const API_DESIGN_STAGE = "api-design";
 /** Espejo de `AFTER_PR_MESSAGE` / `ALREADY_REJECTED_MESSAGE` de server/src/gate-panel.ts. */
 export const AFTER_PR_MESSAGE = "Ya pasó la etapa PR: rechazar el skip ya no detiene la entrega.";
@@ -25,8 +23,14 @@ export function commentAuthor(author: string): string {
   return author === "david" ? "César" : author === "analyst" ? "el agente" : author;
 }
 
-export function builderUrl(module: string, item?: string): string {
-  return `${BUILDER_ORIGIN}/#${module}${item ? `/${item}` : ""}`;
+/**
+ * Enlace a la UI del builder: `origin` lo manda el server (`SessionContract.builderUrl`, con el puerto
+ * de su `config.json`); el ancla es `#<módulo>/<endpoint o t:tabla>` (static/index.html). Sólo
+ * loopback: otro origen, o ninguno, → `null` (sin enlace).
+ */
+export function builderUrl(origin: string | undefined, module: string, item?: string): string | null {
+  if (!origin || !/^http:\/\/127\.0\.0\.1:\d{1,5}$/.test(origin)) return null;
+  return `${origin}/#${module}${item ? `/${item}` : ""}`;
 }
 
 export const STATUS_LABEL: Record<BuilderItemStatus, string> = {

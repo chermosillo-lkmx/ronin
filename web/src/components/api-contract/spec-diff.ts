@@ -133,7 +133,8 @@ interface SpecLike {
 }
 
 const fieldText = (field: FieldLike) => [field.type || "?", field.required ? "requerido" : null].filter(Boolean).join(", ");
-const errorText = (error: ErrorLike) => [String(error.status), error.type].filter(Boolean).join(" · ");
+/** El status ya es la clave de la fila; el valor sólo dice el tipo. */
+const errorText = (error: ErrorLike) => error.type || "sin tipo";
 
 function textRows<T>(before: readonly T[], after: readonly T[], keyOf: (item: T) => string, show: (item: T) => string): CompareRow[] {
   return alignNamed(before, after, keyOf).map((row) => {

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createElement } from "react";
 import { renderToString } from "react-dom/server";
-import { createDraftStore, draftKey, useContractDraft, type DraftStore } from "./contract-drafts.js";
+import { createDraftStore, draftKey } from "./contract-drafts.js";
 import { ApiContractSection } from "./ApiContractSection.js";
 import { contractFixture, moduleFixture } from "./fixtures.js";
 import type { BuilderModule } from "../../types.js";
@@ -26,31 +26,27 @@ test("la tienda guarda, avisa y borra por llave", () => {
   assert.equal(seen.length, 2);
 });
 
-/** Un cuadro de comentario mínimo que lee su borrador de la tienda, como lo hará la sección. */
-function DraftHarness({ module, store }: { module: BuilderModule; store: DraftStore }) {
-  const [draft] = useContractDraft(draftKey("s1", module.id, "fills_search"), store);
-  return createElement("div", null,
-    createElement("h4", null, module.title),
-    createElement("textarea", { "aria-label": "Comentario", value: draft.comment ?? "", readOnly: true }));
-}
-
 test("poll does not reset an open draft", () => {
   const store = createDraftStore();
   const before = moduleFixture();
   store.update(draftKey("s1", before.id, "fills_search"), { comment: "falta paginar" });
-  const first = renderToString(createElement(DraftHarness, { module: before, store }));
-  assert.match(first, /falta paginar/);
-
-  // Llega el poll: un módulo NUEVO (otra versión, otro título) y la sección se vuelve a pintar.
-  const polled = moduleFixture({ title: "LIE-321 v4", version: 4 });
-  renderToString(createElement(ApiContractSection, {
+  const section = (module: BuilderModule) => renderToString(createElement(ApiContractSection, {
     session: { name: "s1" },
-    initial: { session: "s1", contract: contractFixture(), module: polled, error: null },
+    initial: { session: "s1", contract: contractFixture(), module, error: null },
+    initialSelected: "fills_search",
     drafts: store,
   }));
-  const second = renderToString(createElement(DraftHarness, { module: polled, store }));
+  // El cuadro de comentario del endpoint de la SECCIÓN (no un arnés) muestra el borrador.
+  const commentBox = /<textarea[^>]*>([^<]*)<\/textarea>/g;
+  const comments = (html: string) => [...html.matchAll(commentBox)].map((match) => match[1]);
+  assert.ok(comments(section(before)).includes("falta paginar"));
+
+  // Llega el poll: un módulo NUEVO (otra versión, otro título, otro objeto) y la sección se vuelve a pintar.
+  const polled = moduleFixture({ title: "LIE-321 v4", version: 4 });
+  assert.notEqual(polled, before);
+  const second = section(polled);
   assert.match(second, /LIE-321 v4/);
-  assert.match(second, /falta paginar/);
+  assert.ok(comments(second).includes("falta paginar"), "el textarea del comentario conserva el borrador tras el poll");
   assert.deepEqual(store.get("s1:lie_321:fills_search"), { comment: "falta paginar" });
 });
 

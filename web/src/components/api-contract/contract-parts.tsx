@@ -1,3 +1,4 @@
+import { createContext, useContext } from "react";
 import { builderImageUrl } from "../../api";
 import type { BuilderComment, BuilderField, BuilderHistoryEntry } from "../../types";
 import { builderUrl, changeAuthor, commentAuthor } from "./contract-model";
@@ -16,9 +17,14 @@ export function DiffMark({ kind }: { kind: RowKind }) {
   return <span className={`ron-contract-mark ${kind}`}><span aria-hidden="true">{sign}</span><span className="ron-sr">{label}</span></span>;
 }
 
+/** Origen de la UI del builder que manda el server con el contrato de la sesión. */
+export const BuilderOriginContext = createContext<string | undefined>(undefined);
+
 /** Enlace externo al builder: `target="_blank"` lo saca el shell del escritorio (setWindowOpenHandler). */
 export function BuilderLink({ module, item, label }: { module: string; item?: string; label: string }) {
-  return <a className="ron-contract-builder-link" href={builderUrl(module, item)} target="_blank" rel="noreferrer">Abrir en el builder<span className="ron-sr">{` (${label})`}</span></a>;
+  const href = builderUrl(useContext(BuilderOriginContext), module, item);
+  if (!href) return null;
+  return <a className="ron-contract-builder-link" href={href} target="_blank" rel="noreferrer">Abrir en el builder<span className="ron-sr">{` (${label})`}</span></a>;
 }
 
 export function FieldList({ fields }: { fields: readonly BuilderField[] | undefined }) {

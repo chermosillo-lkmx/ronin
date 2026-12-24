@@ -1,5 +1,5 @@
 import type { KeyboardEvent, PointerEvent } from "react";
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import {
   INSPECTOR_KEY_STEP, INSPECTOR_MIN_WIDTH, INSPECTOR_RESERVED,
   clampInspectorWidth, inspectorMaxWidth,
@@ -32,8 +32,22 @@ export function finishDrag(state: DragState | null): { state: null; commit: numb
 
 const RESIZING_ATTR = "data-resizing";
 
+type Ref<T> = { current: T };
+
+/**
+ * Desmontar a media arrastre (cambio de vista, inspector oculto) no dispara pointerup: sin esto,
+ * `.ronin-desktop` se quedaría con `data-resizing` (cursor y selección bloqueados).
+ */
+export function cleanupResizing(drag: Ref<DragState | null>, desktop: Ref<Pick<Element, "removeAttribute"> | null>): void {
+  if (drag.current) desktop.current?.removeAttribute(RESIZING_ATTR);
+  drag.current = null;
+  desktop.current = null;
+}
+
 export function InspectorResizer({ width, onChange, onReset }: { width: number; onChange: (width: number, persist: boolean) => void; onReset: () => void }) {
   const drag = useRef<DragState | null>(null);
+  const desktop = useRef<Element | null>(null);
+  useEffect(() => () => cleanupResizing(drag, desktop), []);
   const max = Math.round(inspectorMaxWidth(windowWidth(), INSPECTOR_RESERVED));
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     const next = widthForKey(event.key, width, windowWidth());
@@ -45,7 +59,8 @@ export function InspectorResizer({ width, onChange, onReset }: { width: number; 
     if (event.button !== 0) return;
     event.preventDefault();
     event.currentTarget.setPointerCapture?.(event.pointerId);
-    event.currentTarget.closest(".ronin-desktop")?.setAttribute(RESIZING_ATTR, "");
+    desktop.current = event.currentTarget.closest(".ronin-desktop");
+    desktop.current?.setAttribute(RESIZING_ATTR, "");
     drag.current = { x: event.clientX, width, last: width };
   }
   function onPointerMove(event: PointerEvent<HTMLDivElement>) {
@@ -59,6 +74,7 @@ export function InspectorResizer({ width, onChange, onReset }: { width: number; 
     drag.current = null;
     const el = event.currentTarget;
     el.closest(".ronin-desktop")?.removeAttribute(RESIZING_ATTR);
+    desktop.current = null;
     if (el.hasPointerCapture?.(event.pointerId)) el.releasePointerCapture(event.pointerId);
     if (done.commit !== null) onChange(done.commit, true);
   }

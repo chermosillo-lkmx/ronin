@@ -89,7 +89,7 @@ test("endpointRows: secciones de hoy contra lo nuevo con su marca", () => {
     id: "e", method: "GET", path: "/a/{id}", summary: "s", permission: "p:write",
     path_params: [{ name: "id", type: "uuid" }],
     response: { status: 200, fields: [{ name: "id", type: "uuid" }, { name: "total", type: "number", required: true }] },
-    errors: [{ status: 404 }, { status: 409 }],
+    errors: [{ status: 404 }, { status: 409, type: "CONFLICT" }],
   };
   const sections = endpointRows(current, spec);
   const byTitle = Object.fromEntries(sections.map((s) => [s.title, s.rows.map((r) => [r.key, r.kind, r.before ?? null, r.after ?? null])]));
@@ -100,5 +100,6 @@ test("endpointRows: secciones de hoy contra lo nuevo con su marca", () => {
     ["old", "removed", "string", null],
     ["total", "added", null, "number, requerido"],
   ]);
-  assert.deepEqual(byTitle["Errores"], [["404", "same", "404", "404"], ["409", "added", null, "409"]]);
+  // El status ya es la clave de la fila: el valor no lo repite («404 404 · TYPE»).
+  assert.deepEqual(byTitle["Errores"], [["404", "same", "sin tipo", "sin tipo"], ["409", "added", null, "CONFLICT"]]);
 });
