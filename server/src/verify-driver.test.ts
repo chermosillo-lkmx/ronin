@@ -1392,6 +1392,7 @@ test("startVerifyDriver: expone el panel ligado a los slots vivos", () => {
         heavy: { max: 2, used: 0, free: 2 },
         light: { max: 4, used: 0, free: 4 },
       },
+      skips: [],
     });
     handle.stop();
   } finally {

@@ -36,9 +36,11 @@ function fakePanel(over: Partial<GatePanel> = {}): GatePanel {
     snapshot: () => ({
       running: [], queue: [],
       slots: { heavy: { max: 2, used: 0, free: 2 }, light: { max: 4, used: 0, free: 4 } },
+      skips: [],
     }),
     cancel: async () => {},
     pass: async () => {},
+    rejectSkip: async () => {},
     ...over,
   };
 }
@@ -112,5 +114,35 @@ test("POST propaga GATE_NOT_FOUND y conflictos del panel con {error, code}", asy
     assert.deepEqual(await request("/cowork-x/pre-merge/pass", post({ confirm: true })), {
       status: 409, body: { error: "El worktree tiene cambios sin commitear", code: "GATE_DIRTY_TREE" },
     });
+  });
+});
+
+test("POST reject-skip valida el motivo y delega al panel", async () => {
+  const calls: unknown[] = [];
+  const panel = fakePanel({ rejectSkip: async (...args) => void calls.push(args) });
+  await withServer(panel, async (request) => {
+    assert.deepEqual(await request("/s1/api-design/reject-skip", post({ reason: "  falta x  " })), { status: 200, body: { ok: true } });
+    assert.deepEqual(await request("/s1/api-design/reject-skip", post({ reason: "falta y", by: "Ana" })), { status: 200, body: { ok: true } });
+    assert.equal((await request("/s1/api-design/reject-skip", post({ reason: "   " }))).body.code, "INVALID_REASON");
+    assert.equal((await request("/s1/api-design/reject-skip", post({}))).status, 400);
+    assert.equal((await request("/s1/api-design/reject-skip", post({ reason: "x".repeat(501) }))).status, 400);
+    assert.equal((await request("/s1/api-design/reject-skip", post({ reason: "x", by: "b".repeat(65) }))).body.code, "INVALID_BY");
+    assert.equal((await request("/bad%20name/api-design/reject-skip", post({ reason: "x" }))).body.code, "INVALID_SESSION");
+  });
+  assert.deepEqual(calls, [["s1", "operador (UI)", "falta x"], ["s1", "Ana", "falta y"]]);
+});
+
+test("POST reject-skip traduce los errores del panel", async () => {
+  const panel = fakePanel({
+    rejectSkip: async () => { throw new GatePanelError(409, "AFTER_PR", "Ya pasó la etapa PR: rechazar el skip ya no detiene la entrega."); },
+  });
+  await withServer(panel, async (request) => {
+    assert.deepEqual(await request("/s1/api-design/reject-skip", post({ reason: "falta x" })), {
+      status: 409,
+      body: { error: "Ya pasó la etapa PR: rechazar el skip ya no detiene la entrega.", code: "AFTER_PR" },
+    });
+  });
+  await withServer(null, async (request) => {
+    assert.equal((await request("/s1/api-design/reject-skip", post({ reason: "falta x" }))).status, 503);
   });
 });

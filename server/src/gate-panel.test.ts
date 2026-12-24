@@ -1,12 +1,17 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { type TestContext } from "node:test";
 import {
   cancelGate,
   gatesSnapshot,
   passGate,
+  rejectSkip,
   type GatePanelError,
 } from "./gate-panel.js";
-import type { DriverDeps, GateSlots, GateStage } from "./verify-driver.js";
+import { selectGate, tickOnce, type DriverDeps, type GateSlots, type GateStage } from "./verify-driver.js";
 import type { VerifyState } from "./stages.js";
 
 const SHA = "a".repeat(40);
@@ -94,6 +99,7 @@ test("gatesSnapshot: muestra corridas, cola ordenada y cupos por carril", () => 
       heavy: { max: 2, used: 1, free: 1 },
       light: { max: 3, used: 1, free: 2 },
     },
+    skips: [],
   });
 });
 
@@ -253,4 +259,165 @@ test("passGate: rechaza PASS existente, etapa no alcanzada y etapa sin gate", as
   f.setReached("tests");
   await assert.rejects(() => passGate(f.deps as any, f.slots, "s1", "pre-merge", "Ana"), (error) => code(error) === "GATE_NOT_FOUND");
   await assert.rejects(() => passGate(f.deps as any, f.slots, "s1", "done", "Ana"), (error) => code(error) === "GATE_NOT_FOUND");
+});
+
+// ── Rechazar skip de «Definir API» ────────────────────────────────────────────
+
+const SKIP_TEXT = "solo cambia la lógica interna del cálculo";
+const API_STAGES: GateStage[] = [
+  { key: "api-design", label: "Definir API", verifyCmd: "bash scripts/api-design-gate.sh" },
+  { key: "impl", label: "Implementar" },
+  { key: "pr", label: "PR" },
+];
+const AVISO = "skip rechazado: falta el campo x; define el contrato con epv (skill define-endpoints) y, cuando se apruebe, ajusta el plan y el código al api-handoff.json.";
+
+function skipFixture(t: TestContext) {
+  const root = mkdtempSync(join(tmpdir(), "gate-panel-skip-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const f = fixture();
+  const notices: Array<{ session: string; text: string }> = [];
+  f.deps.flowFor = () => API_STAGES;
+  f.deps.cycleFor = (session: string) => join(root, session);
+  f.deps.notify = async (session: string, text: string) => { notices.push({ session, text }); return true; };
+  f.setReached("impl");
+  const cycle = (session: string): string => {
+    const dir = join(root, session);
+    mkdirSync(dir, { recursive: true });
+    return dir;
+  };
+  return { ...f, root, notices, cycle };
+}
+
+function writeSkip(cycle: string, skip = SKIP_TEXT): void {
+  writeFileSync(join(cycle, "api-design.json"), JSON.stringify({ skip }));
+}
+
+test("rejectSkip: escribe el rechazo y el estado del gate, avisa al worker y registra el evento", async (t) => {
+  const f = skipFixture(t);
+  const cycle = f.cycle("s1");
+  writeSkip(cycle);
+  writeFileSync(join(cycle, "api-design"), "");
+  writeFileSync(join(cycle, "impl"), "");
+  f.states.set(`${cycle}:api-design`, { attempts: 1, status: "passed", at: 10, notify: "sent" });
+
+  await rejectSkip(f.deps as any, f.slots, "s1", "Ana", "  falta el campo x  ", 500);
+  await Promise.all([...(f.slots.entregas ?? [])]);
+
+  assert.deepEqual(JSON.parse(readFileSync(join(cycle, "api-design-skip-rejected.json"), "utf8")), { reason: "falta el campo x", by: "Ana", at: 500 });
+  assert.deepEqual(f.states.get(`${cycle}:api-design`), {
+    attempts: 1, status: "pending", reason: "skip rechazado: falta el campo x", at: 500, notifiedAt: 500, notify: "sent",
+  });
+  assert.deepEqual(f.notices, [{ session: "s1", text: AVISO }]);
+  assert.deepEqual(f.events, [{ type: "gate-reject-skip", key: "s1", title: "api-design", repo: "api", source: "session", text: "Ana: skip rechazado: falta el campo x" }]);
+  // No borra sentinelas ni avance posterior.
+  assert.deepEqual(readdirSync(cycle).sort(), ["api-design", "api-design-skip-rejected.json", "api-design.json", "impl"]);
+});
+
+test("rejectSkip: avisa aunque el worker ya esté en otra etapa y sin estado previo usa 0 intentos", async (t) => {
+  const f = skipFixture(t);
+  const cycle = f.cycle("s1");
+  writeSkip(cycle);
+  await rejectSkip(f.deps as any, f.slots, "s1", "Ana", "falta x", 7);
+  await Promise.all([...(f.slots.entregas ?? [])]);
+  assert.equal(f.states.get(`${cycle}:api-design`)?.attempts, 0);
+  assert.equal(f.notices.length, 1);
+});
+
+test("rejectSkip: errores — no es skip, después del PR, motivo vacío, ya rechazado, sin gate", async (t) => {
+  const f = skipFixture(t);
+  const cycle = f.cycle("s1");
+  const reject = (reason = "falta x", session = "s1") => rejectSkip(f.deps as any, f.slots, session, "Ana", reason, 1);
+  const fails = (status: number, expected: string) => (error: unknown) =>
+    code(error) === expected && (error as GatePanelError).status === status;
+
+  await assert.rejects(() => reject(), fails(409, "NOT_A_SKIP"));
+  writeFileSync(join(cycle, "api-design.json"), JSON.stringify({ module: "facturas" }));
+  await assert.rejects(() => reject(), fails(409, "NOT_A_SKIP"));
+
+  writeSkip(cycle);
+  await assert.rejects(() => reject("   "), fails(400, "INVALID_REASON"));
+
+  writeFileSync(join(cycle, "pr"), "");
+  await assert.rejects(() => reject(), (error) => fails(409, "AFTER_PR")(error)
+    && (error as Error).message === "Ya pasó la etapa PR: rechazar el skip ya no detiene la entrega.");
+  rmSync(join(cycle, "pr"));
+
+  await reject();
+  await assert.rejects(() => reject("otra vez"), fails(409, "ALREADY_REJECTED"));
+
+  f.deps.flowFor = () => STAGES;
+  await assert.rejects(() => reject("x", "s2"), fails(404, "GATE_NOT_FOUND"));
+  assert.equal(f.events.length, 1);
+  assert.equal(f.notices.length, 1);
+});
+
+test("rejectSkip: tras el rechazo el driver vuelve a seleccionar el gate (pending, no failed)", async (t) => {
+  const f = skipFixture(t);
+  const cycle = f.cycle("s1");
+  writeSkip(cycle);
+  f.states.set(`${cycle}:api-design`, { attempts: 0, status: "passed", at: 10 });
+  await rejectSkip(f.deps as any, f.slots, "s1", "Ana", "falta x", 20);
+  const stateFor = (key: string) => f.states.get(`${cycle}:${key}`) ?? null;
+  assert.equal(selectGate(API_STAGES, "impl", stateFor)?.key, "api-design");
+  // Un `failed` de un gate normal no se vuelve a correr nunca: por eso el rechazo escribe `pending`.
+  const failed = (key: string) => key === "api-design" ? { attempts: 0, status: "failed" as const, at: 20 } : null;
+  assert.equal(selectGate(API_STAGES, "impl", failed, undefined, () => true, () => true), null);
+});
+
+test("rejectSkip: el driver no re-corre el gate hasta que el worker trabaja (ocupado → ocioso)", async (t) => {
+  const f = skipFixture(t);
+  const cycle = f.cycle("s1");
+  writeSkip(cycle);
+  writeFileSync(join(cycle, "api-design"), "");
+  writeFileSync(join(cycle, "impl"), "");
+  const runs: string[] = [];
+  let busy = false;
+  f.deps.listSessions = async () => [{ name: "s1", busy }];
+  f.deps.run = async (cmd: string) => { runs.push(cmd); return { ok: true, code: 0, output: "API-DESIGN-GATE: PASS" }; };
+  f.deps.sentinelAt = () => null;
+  await rejectSkip(f.deps as any, f.slots, "s1", "Ana", "falta x", 20);
+  await Promise.all([...(f.slots.entregas ?? [])]);
+  const armed = new Map<string, boolean>();
+
+  await tickOnce(f.deps as any, armed, f.slots);
+  assert.deepEqual(runs, [], "ocioso recién avisado: no corre todavía");
+
+  busy = true;
+  await tickOnce(f.deps as any, armed, f.slots);
+  assert.deepEqual(runs, []);
+
+  busy = false;
+  await tickOnce(f.deps as any, armed, f.slots);
+  await Promise.all([...(f.slots.inFlight.values())]);
+  assert.deepEqual(runs, ["bash scripts/api-design-gate.sh"]);
+});
+
+test("gatesSnapshot: lista los skips de las sesiones de workflow con su estado de rechazo", (t) => {
+  const f = skipFixture(t);
+  writeSkip(f.cycle("libre"));
+  const rechazado = f.cycle("rechazado");
+  writeSkip(rechazado);
+  writeFileSync(join(rechazado, "api-design-skip-rejected.json"), JSON.stringify({ reason: "falta x", by: "Ana", at: 3 }));
+  const tarde = f.cycle("tarde");
+  writeSkip(tarde);
+  writeFileSync(join(tarde, "pr"), "");
+  writeFileSync(join(f.cycle("modulo"), "api-design.json"), JSON.stringify({ module: "facturas" }));
+  f.cycle("nada");
+  writeSkip(f.cycle("terminal"));
+  const launchOf = f.deps.launchOf;
+  f.deps.launchOf = (session: string) => session === "terminal" ? { mode: "terminal", repo: "api" } : launchOf(session);
+  f.slots.sessions = ["libre", "rechazado", "tarde", "modulo", "nada", "terminal"];
+
+  const skips = gatesSnapshot(f.deps as any, f.slots, 1_000).skips.map(({ at, ...rest }) => {
+    assert.equal(typeof at, "number");
+    return rest;
+  });
+  assert.deepEqual(skips, [
+    { session: "libre", reason: SKIP_TEXT, rejectable: true },
+    {
+      session: "rechazado", reason: SKIP_TEXT, rejected: { reason: "falta x", by: "Ana", at: 3 }, rejectable: false,
+      blockedReason: "El skip ya fue rechazado; falta que el worker publique el contrato.",
+    },
+    { session: "tarde", reason: SKIP_TEXT, rejectable: false, blockedReason: "Ya pasó la etapa PR: rechazar el skip ya no detiene la entrega." },
+  ]);
 });

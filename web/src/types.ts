@@ -269,10 +269,21 @@ export interface GateSlotUsage {
   free: number;
 }
 
+/** Sesión de workflow que declaró «sin contrato nuevo» en «Definir API». */
+export interface GateSkipView {
+  session: string;
+  reason: string;
+  at?: number;
+  rejected?: { reason: string; by: string; at: number };
+  rejectable: boolean;
+  blockedReason?: string;
+}
+
 export interface GatesSnapshot {
   running: GateRunView[];
   queue: GateQueueView[];
   slots: { heavy: GateSlotUsage; light: GateSlotUsage };
+  skips: GateSkipView[];
 }
 
 export interface SessionFlow {

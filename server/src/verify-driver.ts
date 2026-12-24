@@ -111,6 +111,14 @@ export const CHANGED_REASON = "el árbol cambió durante la corrida";
 export const TIMEOUT_REASON = "timeout";
 export const CANCELLED_REASON = "cancelado por el usuario";
 export const OVERRIDE_REASON = "override manual";
+/**
+ * Prefijo de la razón que escribe el panel al rechazar el skip de «Definir API». El gate queda
+ * `pending` (un `failed` normal nunca se re-corre) y, como un cancelado, sólo vuelve a correr
+ * cuando el worker trabajó (ocupado → ocioso): correrlo antes gastaría un intento sin cambio.
+ */
+export const SKIP_REJECTED_PREFIX = "skip rechazado: ";
+const esperaTrabajo = (reason: string | undefined): boolean =>
+  reason === TIMEOUT_REASON || reason === CANCELLED_REASON || (reason?.startsWith(SKIP_REJECTED_PREFIX) ?? false);
 export const PROVISION_FAILED_REASON = "el entorno del worktree no se pudo preparar";
 export const INFRA_REASONS = [TIMEOUT_REASON, CANCELLED_REASON, PROVISION_FAILED_REASON, CHANGED_REASON] as const;
 /** La etapa del gate de unitarias previo al merge; sin `verifyCmd` se avisa SIN-GATE. */
@@ -398,6 +406,8 @@ export interface GateSlots {
   avisando?: Map<string, number>;
   /** Acciones del panel reclamadas mientras una operación asíncrona valida el gate. */
   actions?: Set<string>;
+  /** Interno del driver: nombres de las sesiones del último inventario (el panel lista sus skips). */
+  sessions?: string[];
 }
 
 export interface GateRun {
@@ -436,7 +446,7 @@ function desenlaceNormal(state: VerifyState): boolean {
   if (state.running || state.queued) return false;
   return state.status === "passed"
     || state.status === "failed"
-    || (state.status === "pending" && (state.attempts > 0 || state.reason === TIMEOUT_REASON || state.reason === CANCELLED_REASON));
+    || (state.status === "pending" && (state.attempts > 0 || esperaTrabajo(state.reason)));
 }
 
 /** Último prefijo válido impreso por el gate en una línea de veredicto. */
@@ -605,6 +615,7 @@ export async function tickOnce(
     deps.logError?.(error);
     return;
   }
+  slots.sessions = sesiones.map((sesion) => sesion.name);
 
   for (const sesion of sesiones) {
     // Una corrida por sesión: dos gates en el mismo worktree a la vez se pisarían (venv, reportes,
@@ -785,7 +796,7 @@ export async function tickOnce(
       // esperar un aviso que nunca llegará dejaría el gate debido para siempre.
       const esperaAviso = !gate.mergeGate
         && !!deps.notify
-        && (gate.attempts > 0 || gate.reason === TIMEOUT_REASON || gate.reason === CANCELLED_REASON)
+        && (gate.attempts > 0 || esperaTrabajo(gate.reason))
         && reached === gate.key
         && previo?.notify === undefined;
       const corrida = gate.mergeGate
@@ -877,7 +888,7 @@ function planGate(
   armado: boolean,
   armar: () => void,
 ): Corrida | null {
-  const pacingAttempts = gate.reason === TIMEOUT_REASON || gate.reason === CANCELLED_REASON
+  const pacingAttempts = esperaTrabajo(gate.reason)
     ? Math.max(gate.attempts, 1)
     : gate.attempts;
   const decision = verifyRunDecision(sesion.busy, pacingAttempts, armado);

@@ -50,6 +50,15 @@ export function passGate(session: string, stage: string): Promise<void> {
   return actOnGate("pass", session, stage);
 }
 
+/** Rechaza el skip de «Definir API» de la sesión; el motivo le llega al worker. */
+export async function rejectSkip(session: string, reason: string): Promise<void> {
+  await gatesResult(fetch(`/api/gates/${encodeURIComponent(session)}/api-design/reject-skip`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ reason }),
+  }), "no se pudo rechazar el skip");
+}
+
 export interface MainHealthOwner {
   session: string;
   heartbeat: number;

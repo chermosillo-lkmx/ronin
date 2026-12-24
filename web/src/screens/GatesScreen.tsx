@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { cancelGate, getGates, passGate } from "../api";
+import { cancelGate, getGates, passGate, rejectSkip } from "../api";
 import { confirmText, formatElapsed, laneLabel, slotSummary, type ConfirmGate, type GateAction } from "../components/gates/model";
-import type { GatesSnapshot } from "../types";
+import type { GateSkipView, GatesSnapshot } from "../types";
 
 interface GateConfirmation {
   action: GateAction;
@@ -14,6 +14,8 @@ export function GatesScreen({ initial }: { initial?: GatesSnapshot }) {
   const [error, setError] = useState<string | null>(null);
   const [confirmation, setConfirmation] = useState<GateConfirmation | null>(null);
   const [acting, setActing] = useState(false);
+  const [skipTarget, setSkipTarget] = useState<GateSkipView | null>(null);
+  const [skipReason, setSkipReason] = useState("");
 
   const load = async () => {
     try {
@@ -59,6 +61,30 @@ export function GatesScreen({ initial }: { initial?: GatesSnapshot }) {
       setActing(false);
     }
   };
+
+  const openSkip = (skip: GateSkipView) => {
+    setSkipReason("");
+    setSkipTarget(skip);
+  };
+
+  const confirmSkip = async () => {
+    const reason = skipReason.trim();
+    if (!skipTarget || !reason) return;
+    setActing(true);
+    setError(null);
+    try {
+      await rejectSkip(skipTarget.session, reason);
+      setSkipTarget(null);
+      setSkipReason("");
+      await load();
+    } catch (failure) {
+      setError((failure as Error).message);
+    } finally {
+      setActing(false);
+    }
+  };
+
+  const skips = snapshot?.skips ?? [];
 
   return <div className="nocturne ron-tests ron-gates">
     <header className="ron-tests-head">
@@ -125,10 +151,47 @@ export function GatesScreen({ initial }: { initial?: GatesSnapshot }) {
           </table>
         </div>
       </section>
+
+      <section className="ron-gates-section ron-gates-skips">
+        <div className="ron-tests-section-head"><strong>{`Skips de contrato · ${skips.length}`}</strong></div>
+        <div className="ron-gates-table-wrap">
+          <table className="table ron-gates-table">
+            <thead><tr><th>Sesión</th><th>Motivo del skip</th><th>Declarado</th><th>Estado</th><th>Acciones</th></tr></thead>
+            <tbody>
+              {skips.length === 0 && <tr><td colSpan={5} className="ron-empty-cell">Ninguna sesión declaró un skip de contrato.</td></tr>}
+              {skips.map((skip) => <tr key={skip.session}>
+                <td><code>{skip.session}</code></td>
+                <td className="ron-gates-skip-reason">{skip.reason}</td>
+                <td>{skip.at ? new Date(skip.at).toLocaleTimeString() : "—"}</td>
+                <td>{skip.rejected
+                  ? <span className="ron-gates-skip-state rejected">{`Rechazado por ${skip.rejected.by}: ${skip.rejected.reason}`}</span>
+                  : <span className="ron-gates-skip-state">Sin rechazo</span>}</td>
+                <td><div className="ron-gates-actions">
+                  <button
+                    className="n-btn n-btn-danger"
+                    disabled={!skip.rejectable}
+                    aria-describedby={skip.blockedReason ? `ron-gates-skip-blocked-${skip.session}` : undefined}
+                    onClick={() => openSkip(skip)}
+                  >Rechazar skip</button>
+                  {skip.blockedReason && <span id={`ron-gates-skip-blocked-${skip.session}`} className="ron-gates-skip-blocked">{skip.blockedReason}</span>}
+                </div></td>
+              </tr>)}
+            </tbody>
+          </table>
+        </div>
+      </section>
     </>}
 
     {!snapshot && !error && <p className="ron-note">Cargando gates…</p>}
     {confirmation && <GateDialog confirmation={confirmation} busy={acting} onCancel={() => setConfirmation(null)} onConfirm={() => void confirm()} />}
+    {skipTarget && <SkipRejectDialog
+      skip={skipTarget}
+      reason={skipReason}
+      busy={acting}
+      onReason={setSkipReason}
+      onCancel={() => setSkipTarget(null)}
+      onConfirm={() => void confirmSkip()}
+    />}
   </div>;
 }
 
@@ -150,6 +213,43 @@ function GateDialog({ confirmation, busy, onCancel, onConfirm }: { confirmation:
         <button className="n-btn n-btn-secondary" onClick={onCancel} disabled={busy} autoFocus>Volver</button>
         <button className={confirmation.action === "cancel" ? "n-btn n-btn-danger" : "n-btn n-btn-primary"} onClick={onConfirm} disabled={busy}>{busy ? "Aplicando…" : action}</button>
       </footer>
+    </section>
+  </div>;
+}
+
+/** Confirmación de «Rechazar skip»: el motivo es obligatorio y le llega tal cual al worker. */
+export function SkipRejectDialog({ skip, reason, busy, onReason, onCancel, onConfirm }: {
+  skip: GateSkipView;
+  reason: string;
+  busy: boolean;
+  onReason: (reason: string) => void;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const ready = reason.trim().length > 0;
+  return <div className="ron-cfg-backdrop" role="presentation">
+    <section className="ron-cfg-dialog ron-gates-dialog" role="dialog" aria-modal="true" aria-labelledby="ron-gates-skip-title">
+      <header><div>
+        <h2 id="ron-gates-skip-title">Rechazar skip</h2>
+        <p>{`${skip.session} declaró: «${skip.reason}». Se reabre sólo «Definir API» y el worker recibe el motivo.`}</p>
+      </div></header>
+      <form className="ron-gates-skip-form" onSubmit={(event) => { event.preventDefault(); if (ready && !busy) onConfirm(); }}>
+        <label htmlFor="ron-gates-skip-reason">Motivo (obligatorio)</label>
+        <textarea
+          id="ron-gates-skip-reason"
+          className="input"
+          required
+          maxLength={500}
+          value={reason}
+          onChange={(event) => onReason(event.target.value.replace(/\s+/g, " "))}
+          placeholder="Qué rutas, bodies o respuestas sí cambian"
+          autoFocus
+        />
+        <footer>
+          <button type="button" className="n-btn n-btn-secondary" onClick={onCancel} disabled={busy}>Volver</button>
+          <button type="submit" className="n-btn n-btn-danger" disabled={busy || !ready}>{busy ? "Aplicando…" : "Rechazar skip"}</button>
+        </footer>
+      </form>
     </section>
   </div>;
 }

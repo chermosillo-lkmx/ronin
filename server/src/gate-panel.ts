@@ -1,3 +1,9 @@
+import {
+  contractDeclaredAt,
+  readContractState,
+  writeSkipRejection,
+  type SkipRejection,
+} from "./backend-builder/contract-state.js";
 import { recordEvent, type HistoryEvent } from "./history.js";
 import { type VerifyState } from "./stages.js";
 import {
@@ -5,6 +11,7 @@ import {
   CANCELLED_REASON,
   isHeavyStage,
   OVERRIDE_REASON,
+  SKIP_REJECTED_PREFIX,
   verdictMessage,
   type DriverDeps,
   type GateRun,
@@ -33,6 +40,17 @@ export interface GateQueueView {
   mergeGate: boolean;
 }
 
+/** Una sesión de workflow que declaró «sin contrato nuevo» en `api-design.json`. */
+export interface GateSkipView {
+  session: string;
+  reason: string;
+  /** mtime de `api-design.json`. */
+  at?: number;
+  rejected?: SkipRejection;
+  rejectable: boolean;
+  blockedReason?: string;
+}
+
 export interface GatesSnapshot {
   running: GateRunView[];
   queue: GateQueueView[];
@@ -40,6 +58,18 @@ export interface GatesSnapshot {
     heavy: { max: number; used: number; free: number };
     light: { max: number; used: number; free: number };
   };
+  skips: GateSkipView[];
+}
+
+export const API_DESIGN_STAGE = "api-design";
+export const AFTER_PR_MESSAGE = "Ya pasó la etapa PR: rechazar el skip ya no detiene la entrega.";
+export const ALREADY_REJECTED_MESSAGE = "El skip ya fue rechazado; falta que el worker publique el contrato.";
+const NO_API_GATE_MESSAGE = "El flujo de la sesión no tiene el gate de «Definir API».";
+export const SKIP_REASON_MAX = 500;
+
+/** Aviso al worker cuando el operador rechaza su skip. */
+export function skipRejectedNotice(reason: string): string {
+  return `${SKIP_REJECTED_PREFIX}${reason}; define el contrato con epv (skill define-endpoints) y, cuando se apruebe, ajusta el plan y el código al api-handoff.json.`;
 }
 
 type HistoryInput = Omit<HistoryEvent, "ts">;
@@ -64,6 +94,7 @@ export interface GatePanel {
   snapshot(now?: number): GatesSnapshot;
   cancel(session: string, stage: string, by: string): Promise<void>;
   pass(session: string, stage: string, by: string): Promise<void>;
+  rejectSkip(session: string, by: string, reason: string): Promise<void>;
 }
 
 interface GateContext {
@@ -111,7 +142,7 @@ function gateContext(deps: GatePanelDeps, session: string, stageKey: string): Ga
 
 function recordAction(
   deps: GatePanelDeps,
-  type: "gate-cancel" | "gate-pass",
+  type: "gate-cancel" | "gate-pass" | "gate-reject-skip",
   session: string,
   stage: string,
   repo: string,
@@ -170,6 +201,33 @@ export function gatesSnapshot(deps: GatePanelDeps, slots: GateSlots, now = Date.
   }
   queue.sort((a, b) => a.queuedAt - b.queuedAt);
 
+  const skips: GateSkipView[] = [];
+  for (const session of slots.sessions ?? []) {
+    try {
+      const launch = deps.launchOf(session);
+      if (!launch || launch.mode !== "workflow" || !launch.worktree) continue;
+      const cycle = deps.cycleFor(session);
+      const contract = readContractState(cycle);
+      if (contract.kind !== "skip") continue;
+      const hasGate = deps.flowFor(session, launch.repo).some((stage) => stage.key === API_DESIGN_STAGE && !!stage.verifyCmd?.trim());
+      const blockedReason = contract.prDone ? AFTER_PR_MESSAGE
+        : contract.rejected ? ALREADY_REJECTED_MESSAGE
+        : !hasGate ? NO_API_GATE_MESSAGE
+        : undefined;
+      const at = contractDeclaredAt(cycle);
+      skips.push({
+        session,
+        reason: contract.reason,
+        ...(at !== undefined ? { at } : {}),
+        ...(contract.rejected ? { rejected: contract.rejected } : {}),
+        rejectable: blockedReason === undefined,
+        ...(blockedReason ? { blockedReason } : {}),
+      });
+    } catch {
+      /* una sesión ilegible no tumba el panel */
+    }
+  }
+
   const lanes = [...(slots.lane?.values() ?? [])];
   const heavyUsed = lanes.filter((lane) => lane === "heavy").length;
   const lightUsed = lanes.filter((lane) => lane === "light").length;
@@ -182,6 +240,7 @@ export function gatesSnapshot(deps: GatePanelDeps, slots: GateSlots, now = Date.
       heavy: { max: heavyMax, used: heavyUsed, free: Math.max(0, heavyMax - heavyUsed) },
       light: { max: lightMax, used: lightUsed, free: Math.max(0, lightMax - lightUsed) },
     },
+    skips,
   };
 }
 
@@ -299,10 +358,60 @@ export async function passGate(
   }
 }
 
+/**
+ * Rechaza el skip de «Definir API»: deja `api-design-skip-rejected.json` (el gate falla con el
+ * motivo mientras siga el skip), reabre sólo esa etapa (`pending`: el driver la re-corre cuando el
+ * worker trabajó) y le avisa al worker siempre. No borra sentinelas ni avance posterior. Sólo antes
+ * de que exista el sentinela `pr`.
+ */
+export async function rejectSkip(
+  deps: GatePanelDeps,
+  slots: GateSlots,
+  session: string,
+  by: string,
+  reason: string,
+  now = deps.now?.() ?? Date.now(),
+): Promise<void> {
+  const motivo = reason.trim();
+  if (!motivo || motivo.length > SKIP_REASON_MAX) {
+    throw new GatePanelError(400, "INVALID_REASON", "El motivo del rechazo es obligatorio");
+  }
+  const context = gateContext(deps, session, API_DESIGN_STAGE);
+  const contract = readContractState(context.cycle);
+  if (contract.kind !== "skip") throw new GatePanelError(409, "NOT_A_SKIP", "La sesión no declaró un skip de contrato");
+  if (contract.prDone) throw new GatePanelError(409, "AFTER_PR", AFTER_PR_MESSAGE);
+  if (contract.rejected) throw new GatePanelError(409, "ALREADY_REJECTED", ALREADY_REJECTED_MESSAGE);
+
+  const key = activeKey(session, API_DESIGN_STAGE);
+  const release = claimAction(slots, key);
+  try {
+    if (slots.runs?.has(key)) {
+      throw new GatePanelError(409, "GATE_RUNNING", "El gate de «Definir API» está corriendo; espera a que termine");
+    }
+    writeSkipRejection(context.cycle, { reason: motivo, by, at: now });
+    slots.marked?.delete(key);
+    const previous = deps.readState(context.cycle, API_DESIGN_STAGE);
+    // `notifiedAt`: el aviso sale aquí; el driver no debe entregar otro veredicto por este estado.
+    const reopened: VerifyState = {
+      attempts: previous?.attempts ?? 0,
+      status: "pending",
+      reason: `${SKIP_REJECTED_PREFIX}${motivo}`,
+      at: now,
+      notifiedAt: now,
+    };
+    deps.writeState(context.cycle, API_DESIGN_STAGE, reopened);
+    avisarAlWorker(deps, slots, session, context.cycle, API_DESIGN_STAGE, reopened, skipRejectedNotice(motivo));
+    recordAction(deps, "gate-reject-skip", session, API_DESIGN_STAGE, context.repo, by, `${SKIP_REJECTED_PREFIX}${motivo}`);
+  } finally {
+    release();
+  }
+}
+
 export function createGatePanel(deps: GatePanelDeps, slots: GateSlots): GatePanel {
   return {
     snapshot: (now) => gatesSnapshot(deps, slots, now),
     cancel: (session, stage, by) => cancelGate(deps, slots, session, stage, by),
     pass: (session, stage, by) => passGate(deps, slots, session, stage, by),
+    rejectSkip: (session, by, reason) => rejectSkip(deps, slots, session, by, reason),
   };
 }
