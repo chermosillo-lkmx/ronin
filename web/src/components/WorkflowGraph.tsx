@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { deriveGraph, type DraftGraphNode } from "./workflow-draft";
-import { CONTROLS_RESERVE, STEP, fitContentWidth, fitViewport, isPanTarget, legendWidth, panBy, wheelMode, zoomAt, type Viewport } from "./graph-viewport";
+import { CONTROLS_RESERVE, STEP, fitContentWidth, fitViewport, initialViewport, isPanTarget, legendWidth, panBy, wheelMode, zoomAt, type Viewport } from "./graph-viewport";
 import type { WfStage } from "../types";
 import { GAP_X, NODE_H, NODE_W, ROW_Y, VERIFY_ROW_Y } from "./workflow-layout";
 
@@ -93,7 +93,7 @@ export function WorkflowGraph({
 
   useIsoLayoutEffect(() => {
     if (!frame || frame.w <= 0 || frame.h <= 0 || touchedRef.current) return;
-    setViewport(fitViewport({ w: contentW, h: height }, frame, 24, CONTROLS_RESERVE));
+    setViewport(initialViewport({ w: contentW, h: height }, frame, 24, CONTROLS_RESERVE));
   }, [frame, contentW, height, stages.length]);
 
   useEffect(() => {

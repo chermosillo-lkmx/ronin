@@ -33,6 +33,22 @@ export function fitViewport(content: { w: number; h: number }, frame: { w: numbe
   return { scale, tx: (frame.w - content.w * scale) / 2, ty: top + Math.max(0, (availH - content.h * scale) / 2) };
 }
 
+/** Floor for the automatic fit: below this the node labels stop being readable. */
+export const READABLE_SCALE = 0.6;
+
+/**
+ * Automatic fit (mount, resize, stage-count change): like `fitViewport`, but never below
+ * READABLE_SCALE. When the floor applies, the content is left-aligned (first stage visible at
+ * `pad`) and vertically centered; the "fit" button keeps using `fitViewport` (down to 25 %).
+ */
+export function initialViewport(content: { w: number; h: number }, frame: { w: number; h: number }, pad = 24, top = pad): Viewport {
+  const fit = fitViewport(content, frame, pad, top);
+  if (fit.scale >= READABLE_SCALE) return fit;
+  const scale = READABLE_SCALE;
+  const availH = frame.h - top - pad;
+  return { scale, tx: pad, ty: top + Math.max(0, (availH - content.h * scale) / 2) };
+}
+
 /** Width estimate of an 11 px monospace legend line (≈0.62 em per glyph, rounded up). */
 export function legendWidth(text: string): number {
   return Math.ceil([...text].length * 11 * 0.62);

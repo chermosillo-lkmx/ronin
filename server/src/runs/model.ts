@@ -218,14 +218,25 @@ export function buildRun(events: RunEvent[], session: string, current?: StageMet
 }
 
 /** Resúmenes de las corridas (con `launch`) del workflow dado, la más reciente primero. */
-export function listRuns(events: RunEvent[], workflowId?: string, current?: (id: string) => StageMeta[] | null): RunSummary[] {
+/**
+ * `legacy` is the same fallback the report route uses: consulted only for sessions without a
+ * `delivery` event, so a run's verdict in the list always matches its report.
+ */
+export function listRuns(
+  events: RunEvent[],
+  workflowId?: string,
+  current?: (id: string) => StageMeta[] | null,
+  legacy?: (session: string) => Delivery | null,
+): RunSummary[] {
   const sessions = dedupe(
     events.filter((e): e is RunLaunchEvent => e.type === "launch" && (workflowId === undefined || e.workflowId === workflowId)),
     (e) => e.session,
   );
   const runs: RunSummary[] = [];
   for (const l of sessions) {
-    const r = buildRun(events, l.session, l.workflowId && current ? current(l.workflowId) : null);
+    const hasDelivery = events.some((e) => e.type === "delivery" && "session" in e && e.session === l.session);
+    const extra = !hasDelivery && legacy ? legacy(l.session) : null;
+    const r = buildRun(events, l.session, l.workflowId && current ? current(l.workflowId) : null, extra);
     if (!r) continue;
     const { stages: _stages, delivery: _delivery, legacyStages: _legacy, ...summary } = r;
     runs.push(summary);

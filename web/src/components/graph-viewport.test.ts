@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { CONTROLS_RESERVE, MAX_SCALE, MIN_SCALE, STEP, clampScale, fitContentWidth, fitViewport, isPanTarget, legendWidth, panBy, wheelMode, zoomAt } from "./graph-viewport.js";
+import { CONTROLS_RESERVE, READABLE_SCALE, initialViewport, MAX_SCALE, MIN_SCALE, STEP, clampScale, fitContentWidth, fitViewport, isPanTarget, legendWidth, panBy, wheelMode, zoomAt } from "./graph-viewport.js";
 
 test("constantes de zoom", () => {
   assert.equal(MIN_SCALE, 0.25);
@@ -64,4 +64,28 @@ test("wheelMode: Ctrl/⌘ hace zoom; la rueda sola sólo mueve dentro del lienzo
   assert.equal(wheelMode({ ctrlKey: false, metaKey: true }, true), "zoom");
   assert.equal(wheelMode({ ctrlKey: false, metaKey: false }, true), "pan");
   assert.equal(wheelMode({ ctrlKey: false, metaKey: false }, false), "scroll");
+});
+
+test("R25: initialViewport usa el ajuste completo si queda legible (≥ 60 %)", () => {
+  const frame = { w: 1000, h: 400 };
+  assert.equal(READABLE_SCALE, 0.6);
+  assert.deepEqual(initialViewport({ w: 1200, h: 120 }, frame, 24, CONTROLS_RESERVE), fitViewport({ w: 1200, h: 120 }, frame, 24, CONTROLS_RESERVE));
+});
+
+test("R25: initialViewport no baja de 60 %: alinea a la izquierda y centra en vertical", () => {
+  const frame = { w: 850, h: 500 };
+  const content = { w: 3500, h: 200 };
+  const v = initialViewport(content, frame, 24, CONTROLS_RESERVE);
+  assert.equal(v.scale, 0.6);
+  assert.equal(v.tx, 24, "la primera etapa queda visible con el mismo margen");
+  const availH = 500 - CONTROLS_RESERVE - 24;
+  assert.ok(Math.abs(v.ty - (CONTROLS_RESERVE + (availH - 200 * 0.6) / 2)) < 1e-9);
+  // "Ajustar a la vista" sigue metiendo todo, hasta 25 %.
+  assert.ok(fitViewport(content, frame, 24, CONTROLS_RESERVE).scale < 0.6);
+});
+
+test("R25: initialViewport con contenido más alto que el marco a 60 % lo pega arriba", () => {
+  const v = initialViewport({ w: 3000, h: 2000 }, { w: 800, h: 400 }, 24, CONTROLS_RESERVE);
+  assert.equal(v.scale, 0.6);
+  assert.equal(v.ty, CONTROLS_RESERVE);
 });

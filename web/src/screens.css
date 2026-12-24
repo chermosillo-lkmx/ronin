@@ -202,7 +202,7 @@
 .wf-run-pill { justify-self: start; padding: 2px 8px; border: 1px solid currentColor; border-radius: 999px; font-size: 11px; white-space: nowrap; }
 .wf-run-delivered { color: var(--status-ok); background: color-mix(in srgb, var(--status-ok) 10%, transparent); }
 .wf-run-delivered-intervention { color: var(--status-warn); background: color-mix(in srgb, var(--status-warn) 10%, transparent); }
-.wf-run-blocked { color: var(--status-fail); background: color-mix(in srgb, var(--status-fail) 12%, transparent); font-weight: 600; }
+.wf-run-blocked { border-color: var(--status-fail); color: color-mix(in oklch, var(--status-fail) 78%, white); background: color-mix(in srgb, var(--status-fail) 12%, transparent); font-weight: 600; }
 .wf-run-done-no-pr { color: var(--color-neutral-300); }
 .wf-run-running { color: var(--status-run); }
 .wf-run-closed-unfinished { color: var(--color-neutral-500); }

@@ -29,7 +29,8 @@ export function createRunsRouter(deps: RunsRouterDeps): Router {
       res.status(400).json({ error: "workflowId requerido", code: "WORKFLOW_ID_REQUIRED" });
       return;
     }
-    res.json({ items: listRuns(deps.readEvents(), workflowId, deps.currentStages) });
+    const legacy = (session: string) => (isSafeSessionName(session) ? deps.legacyDelivery(session) : null);
+    res.json({ items: listRuns(deps.readEvents(), workflowId, deps.currentStages, legacy) });
   });
 
   router.get("/:session/report", (req, res) => {

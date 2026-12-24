@@ -77,3 +77,24 @@ test("GET /api/runs/:session/report no consulta la entrega heredada si hay event
     assert.deepEqual(legacyCalls, []);
   });
 });
+
+test("R24: GET /api/runs aplica la entrega heredada como el reporte: sin evento delivery, sale delivered", async () => {
+  const legacy: Delivery = { prs: ["https://github.com/chermosillo-lkmx/app/pull/113"], summary: "Listo", at: Date.UTC(2026, 10, 27, 14) };
+  await withServer(async (request, legacyCalls) => {
+    const body = await (await request(`?workflowId=${PW_WORKFLOW_ID}`)).json() as { items: { session: string; outcome: string }[] };
+    const viewHeader = body.items.find((r) => r.session === "cowork-pw-view-header");
+    assert.equal(viewHeader?.outcome, "delivered");
+    assert.ok(legacyCalls.includes("cowork-pw-view-header"));
+    // El veredicto del panel coincide con el del reporte de la misma sesión.
+    const html = await (await request("/cowork-pw-view-header/report")).text();
+    assert.ok(html.includes("Entregado"));
+  }, legacy);
+});
+
+test("R24: GET /api/runs no consulta la entrega heredada de una sesión con evento delivery", async () => {
+  await withServer(async (request, legacyCalls) => {
+    const body = await (await request("?workflowId=wf-sintetico")).json() as { items: { session: string; outcome: string }[] };
+    assert.ok(body.items.some((r) => r.session === "syn-override"));
+    assert.ok(!legacyCalls.includes("syn-override"));
+  });
+});

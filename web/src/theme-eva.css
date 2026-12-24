@@ -430,8 +430,10 @@
   color: #fff;
   background: var(--eu-alert);
   box-shadow: var(--eu-alert-glow);
-  animation: eva-blink calc(var(--eu-beat) * 2) steps(1, end) infinite;
+  /* Late la placa (relleno y halo), nunca la opacidad del texto: blanco sobre ambos tonos ≥ 4.75:1 */
+  animation: eva-alert-pulse calc(var(--eu-beat) * 2) steps(1, end) infinite;
 }
+@keyframes eva-alert-pulse { 50% { background: var(--eu-alert-lift); box-shadow: none; } }
 :root[data-ronin-theme="eva"] .wf-run-running { color: var(--eu-blue); }
 :root[data-ronin-theme="eva"] :is(.wf-run-done-no-pr, .wf-run-closed-unfinished) { color: var(--eu-muted); }
 @media (prefers-reduced-motion: reduce) {
