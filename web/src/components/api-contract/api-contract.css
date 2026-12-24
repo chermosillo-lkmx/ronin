@@ -1,0 +1,141 @@
+/* Sección «Contrato API» del inspector de la sesión. Nocturne por defecto; EVA al final del archivo.
+   Sin `style=`: todo por clases. Las marcas + / − / ~ llevan texto oculto; el color sólo refuerza.
+   El inspector mide 280–70 % de la ventana: «Hoy / Se va a construir» se apila bajo ~520 px
+   (container query sobre la sección, no sobre la ventana). */
+
+.ron-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.ron-contract { container: ron-contract / inline-size; margin: 18px 0 4px; font-size: 12px; color: var(--color-neutral-300); }
+.ron-contract-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.ron-contract-head h3 { margin: 0; color: var(--color-neutral-400); font: 600 10px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .08em; text-transform: uppercase; }
+.ron-contract-rule { flex: 1; min-width: 12px; height: 1px; background: var(--color-divider); }
+.ron-contract-count { color: var(--status-warn); font-size: 10.5px; }
+
+.ron-contract p { margin: 6px 0; color: var(--color-neutral-300); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+.ron-contract p.ron-contract-muted, .ron-contract .ron-contract-muted { color: var(--color-neutral-500); }
+.ron-contract p.ron-contract-error { color: var(--status-fail); }
+.ron-contract p.ron-contract-rejected { color: var(--status-fail); }
+.ron-contract p.ron-contract-missing { padding: 6px 8px; border-left: 2px solid var(--status-warn); background: var(--status-warn-tint); color: var(--color-text); }
+.ron-contract p.ron-contract-note { color: var(--color-neutral-400); font-style: italic; }
+.ron-contract p.ron-contract-summary { color: var(--color-text); }
+.ron-contract code { font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--color-neutral-200); overflow-wrap: anywhere; }
+.ron-contract blockquote { margin: 6px 0; padding: 6px 10px; border-left: 2px solid var(--color-accent-600); color: var(--color-text); background: var(--color-neutral-900); border-radius: 0 var(--radius-sm) var(--radius-sm) 0; overflow-wrap: anywhere; }
+.ron-contract .n-btn { margin-top: 4px; }
+
+.ron-contract h4 { margin: 14px 0 4px; color: var(--color-text); font-size: 13px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.ron-contract h5 { margin: 14px 0 4px; color: var(--color-neutral-400); font-size: 10.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
+.ron-contract h6 { margin: 0 0 6px; color: var(--color-text); font-size: 11.5px; font-weight: 600; }
+
+.ron-contract-chips { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+.ron-contract-chips > span { color: var(--color-neutral-400); font-size: 10.5px; }
+.ron-contract-status { padding: 1px 6px; border: 1px solid currentColor; border-radius: 999px; font-size: 10px; white-space: nowrap; }
+.ron-contract-chips > .ron-contract-status.in_review, .ron-contract-status.in_review, .ron-contract-status.module-in_review { color: var(--status-warn); }
+.ron-contract-chips > .ron-contract-status.changes_requested, .ron-contract-status.changes_requested { color: var(--status-run); }
+.ron-contract-chips > .ron-contract-status.approved, .ron-contract-status.approved, .ron-contract-status.module-validated, .ron-contract-status.module-sent_to_build { color: var(--status-ok); }
+.ron-contract-kind.change { color: var(--status-warn); }
+.ron-contract-kind.new { color: var(--color-accent-300); }
+
+.ron-contract-builder-link { display: inline-block; margin: 4px 0 2px; color: var(--color-accent-300); font-size: 11px; text-decoration: underline; text-underline-offset: 2px; }
+.ron-contract-builder-link:hover { color: var(--color-accent-200); }
+.ron-contract a:focus-visible, .ron-contract button:focus-visible, .ron-contract pre:focus-visible { outline: 2px solid var(--color-accent-300); outline-offset: 2px; }
+
+.ron-contract-method { flex: none; min-width: 34px; padding: 0 4px; border-radius: var(--radius-sm); background: var(--color-neutral-900); color: var(--color-accent-300); font: 600 10px/16px ui-monospace, SFMono-Regular, Menlo, monospace; text-align: center; }
+.ron-contract-method.GET { color: var(--status-run); }
+.ron-contract-method.POST { color: var(--status-ok); }
+.ron-contract-method.PUT, .ron-contract-method.PATCH { color: var(--status-warn); }
+.ron-contract-method.DELETE { color: var(--status-fail); }
+.ron-contract-detail-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
+
+/* Listas de endpoints y tablas */
+.ron-contract-items { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; }
+.ron-contract-item { display: flex; width: 100%; align-items: center; gap: 6px; padding: 5px 6px; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--color-neutral-300); font: inherit; font-size: 11.5px; text-align: left; cursor: pointer; }
+.ron-contract-item:hover { background: var(--color-neutral-900); }
+.ron-contract-item.selected { border-color: var(--color-accent-700); background: var(--color-accent-900); color: var(--color-text); }
+.ron-contract-item-path { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; }
+
+/* Campos, errores, tablas afectadas */
+.ron-contract-fields { margin: 4px 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 3px; }
+.ron-contract-fields li { display: flex; flex-wrap: wrap; gap: 2px 6px; align-items: baseline; padding: 3px 0; border-bottom: 1px solid var(--color-divider); }
+.ron-contract-fields li:last-child { border-bottom: 0; }
+.ron-contract-fields em { color: var(--status-warn); font-size: 10px; font-style: normal; }
+.ron-contract-fields small { flex-basis: 100%; color: var(--color-neutral-500); font-size: 11px; }
+.ron-contract-type { color: var(--color-accent-300); font: 10.5px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.ron-contract-effect { color: var(--color-neutral-400); font-size: 10.5px; }
+.ron-contract-list { margin: 4px 0; padding-left: 18px; color: var(--color-neutral-300); line-height: 1.45; }
+.ron-contract-json { max-height: 220px; margin: 4px 0; padding: 8px; overflow: auto; border-radius: var(--radius-sm); background: var(--color-bg); color: var(--color-neutral-200); font: 10.5px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre; }
+
+/* Marcas de diferencia: signo visible + texto oculto + color */
+.ron-contract-mark { flex: none; display: inline-block; width: 12px; font: 700 12px/1 ui-monospace, SFMono-Regular, Menlo, monospace; text-align: center; }
+.ron-contract-mark.added { color: var(--status-ok); }
+.ron-contract-mark.removed { color: var(--status-fail); }
+.ron-contract-mark.changed { color: var(--status-warn); }
+.ron-contract-diff { margin: 4px 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 3px; }
+.ron-contract-diff li, .ron-contract-cvn-col li, .ron-contract-columns li { display: flex; flex-wrap: wrap; gap: 2px 6px; align-items: baseline; padding: 2px 4px; border-left: 2px solid transparent; }
+.ron-contract-diff li.added, .ron-contract-cvn-col li.added, .ron-contract-columns li.added { border-left-color: var(--status-ok); background: color-mix(in srgb, var(--status-ok) 8%, transparent); }
+.ron-contract-diff li.removed, .ron-contract-cvn-col li.removed, .ron-contract-columns li.removed { border-left-color: var(--status-fail); background: color-mix(in srgb, var(--status-fail) 8%, transparent); }
+.ron-contract-diff li.changed, .ron-contract-cvn-col li.changed, .ron-contract-columns li.changed { border-left-color: var(--status-warn); background: color-mix(in srgb, var(--status-warn) 8%, transparent); }
+.ron-contract-before { color: var(--color-neutral-400); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--status-fail) 70%, transparent); overflow-wrap: anywhere; }
+.ron-contract-after { color: var(--color-text); overflow-wrap: anywhere; }
+.ron-contract-before + .ron-contract-after::before { content: "→ "; color: var(--color-neutral-500); }
+.ron-contract-revdiff, .ron-contract-cvn { margin: 10px 0; padding: 8px; border: 1px solid var(--color-divider); border-radius: var(--radius-md); }
+.ron-contract-revdiff h5, .ron-contract-cvn h5 { margin-top: 0; }
+
+/* Hoy contra lo nuevo: apilado por defecto, lado a lado con espacio */
+.ron-contract-cvn-cols { display: grid; grid-template-columns: 1fr; gap: 10px; }
+@container ron-contract (min-width: 520px) {
+  .ron-contract-cvn-cols { grid-template-columns: 1fr 1fr; }
+}
+.ron-contract-cvn-col { min-width: 0; padding: 6px; border-radius: var(--radius-sm); background: var(--color-neutral-900); }
+.ron-contract-cvn-col ul { margin: 0 0 6px; padding: 0; list-style: none; }
+.ron-contract-cvn-col li span:last-child { color: var(--color-neutral-300); font-size: 11px; }
+.ron-contract p.ron-contract-cvn-label { margin: 6px 0 2px; color: var(--color-neutral-500); font-size: 10px; letter-spacing: .05em; text-transform: uppercase; }
+
+.ron-contract p.ron-contract-openapi { margin: 2px 0 8px; padding-left: 8px; border-left: 2px solid var(--color-neutral-700); }
+.ron-contract p.ron-contract-openapi.ok { border-left-color: var(--status-ok); color: var(--status-ok); }
+.ron-contract p.ron-contract-openapi.warn { border-left-color: var(--status-warn); color: var(--status-warn); }
+.ron-contract p.ron-contract-openapi.muted { color: var(--color-neutral-400); }
+.ron-contract-toggle { font-size: 11px; }
+.ron-contract-service { margin-top: 6px; padding: 6px; border: 1px dashed var(--color-divider); border-radius: var(--radius-sm); }
+
+/* Hilo */
+.ron-contract-thread { margin: 4px 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.ron-contract-thread li { padding: 6px 8px; border-radius: var(--radius-sm); background: var(--color-neutral-900); }
+.ron-contract-thread li.is-cesar { border-left: 2px solid var(--color-accent-500); }
+.ron-contract-thread-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; font-size: 10.5px; color: var(--color-neutral-400); }
+.ron-contract-thread-meta b { color: var(--color-text); font-weight: 600; }
+.ron-contract-tag { color: var(--status-warn); }
+.ron-contract-thread p { margin: 3px 0 0; white-space: pre-wrap; }
+.ron-contract-shot { display: block; max-width: 100%; margin: 4px 0; border-radius: var(--radius-sm); }
+
+/* Badge de pendientes: etapa «Definir API» y sesión en la lista */
+.ron-contract-badge { flex: none; margin-left: 4px; padding: 0 5px; border-radius: 999px; background: color-mix(in srgb, var(--status-warn) 18%, transparent); color: var(--status-warn); font: 600 10px/14px ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap; }
+
+/* ═══ EVA ════════════════════════════════════════════════════════════════════════════════ */
+:root[data-ronin-theme="eva"] .ron-contract-head h3 { color: var(--eu-accent); text-shadow: var(--eu-text-glow); }
+:root[data-ronin-theme="eva"] .ron-contract-head h3::before { content: "契約設計"; margin-right: 6px; color: var(--eu-ink); font-family: var(--eva-mincho, serif); text-shadow: none; }
+:root[data-ronin-theme="eva"] .ron-contract-rule { background: var(--eu-border); }
+:root[data-ronin-theme="eva"] .ron-contract :is(.ron-contract-status, .ron-contract-method, .ron-contract-item, .ron-contract-json, .ron-contract-revdiff, .ron-contract-cvn, .ron-contract-cvn-col, .ron-contract-thread li, .ron-contract-service, .ron-contract-shot, blockquote),
+:root[data-ronin-theme="eva"] .ron-contract-badge { border-radius: 0; }
+:root[data-ronin-theme="eva"] .ron-contract h4 { color: var(--eu-accent); }
+:root[data-ronin-theme="eva"] .ron-contract h5 { color: var(--eu-muted); }
+:root[data-ronin-theme="eva"] .ron-contract-item.selected { border-color: var(--eu-accent); background: var(--color-accent-900); box-shadow: inset 2px 0 0 var(--eu-accent); }
+:root[data-ronin-theme="eva"] .ron-contract-builder-link { color: var(--eu-accent); }
+:root[data-ronin-theme="eva"] .ron-contract :is(a, button, pre):focus-visible { outline-color: var(--eu-accent); }
+:root[data-ronin-theme="eva"] .ron-contract-revdiff, :root[data-ronin-theme="eva"] .ron-contract-cvn { border-color: var(--eu-border-soft); }
+:root[data-ronin-theme="eva"] .ron-contract-thread li.is-cesar { border-left-color: var(--eu-accent); }
+:root[data-ronin-theme="eva"] .ron-contract-badge { background: var(--eu-accent); color: var(--eu-accent-ink); }
+
+@media (prefers-reduced-motion: reduce) {
+  .ron-contract *, .ron-contract-badge { transition: none !important; animation: none !important; }
+}

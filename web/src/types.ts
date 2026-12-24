@@ -167,6 +167,108 @@ export type OpenApiCheck =
   | { state: "differs"; diffs: FieldDiff[]; service: EndpointShape; unchecked: UncheckedAspect[] }
   | { state: "unverified"; why: "no-url" | "unreachable" | "timeout" | "invalid-json" | "operation-not-found" | "unresolvable" };
 
+// ---- Módulo del backend builder (espejo de tools/backend-builder/store.py, `GET /api/modules/<id>`) ----
+/** Estado de un endpoint o tabla en revisión. */
+export type BuilderItemStatus = "in_review" | "changes_requested" | "approved";
+/** Estado del módulo completo. */
+export type BuilderModuleStatus = "empty" | "in_review" | "validated" | "sent_to_build";
+/** Comentario del hilo; `david` es César y `analyst` el agente. */
+export interface BuilderComment {
+  id: string;
+  at: string;
+  author: string;
+  kind: string;
+  text: string;
+  revision: number;
+  handled: boolean;
+}
+export interface BuilderHistoryEntry { revision: number; at: string; note: string; spec: unknown; author?: string }
+/** Parámetro o campo de body/respuesta de un endpoint. */
+export interface BuilderField { name: string; type: string; required?: boolean; description?: string }
+export interface BuilderEndpointError { status: number; type?: string; when?: string }
+export interface BuilderEndpointTable { name: string; effect: "insert" | "update" | "delete" | "read"; note?: string }
+/** Spec de un endpoint (también la forma de `current`, lo de hoy). */
+export interface BuilderEndpointSpec {
+  id: string;
+  method: string;
+  path: string;
+  summary: string;
+  description?: string;
+  group?: string;
+  permission?: string;
+  change?: "new" | "change";
+  path_params?: BuilderField[];
+  query_params?: BuilderField[];
+  body?: { example?: unknown; fields?: BuilderField[] } | null;
+  response: { status: number; example?: unknown; fields?: BuilderField[] };
+  errors?: BuilderEndpointError[];
+  tables?: BuilderEndpointTable[];
+  rules?: string[];
+  liebre_api_calls?: string[];
+  open_questions?: string[];
+  owner_module?: string;
+  reason?: string;
+}
+export interface BuilderEndpoint {
+  id: string;
+  spec: BuilderEndpointSpec;
+  /** Cómo es hoy el endpoint; sólo con `spec.change === "change"`. */
+  current?: BuilderEndpointSpec | null;
+  previous_spec: BuilderEndpointSpec | null;
+  revision: number;
+  status: BuilderItemStatus;
+  change_note?: string;
+  history: BuilderHistoryEntry[];
+  comments: BuilderComment[];
+  approved_at?: string;
+  approved_revision?: number;
+}
+export interface BuilderColumn {
+  name: string;
+  type: string;
+  null: boolean;
+  fk?: { table: string; column?: string } | null;
+  values?: string[] | null;
+  default?: unknown;
+  note?: string;
+  description?: string;
+}
+export interface BuilderConstraint { kind: string; columns: string[]; expression?: string; references?: string; on_delete?: string }
+export interface BuilderTableSpec { name: string; summary?: string; columns: BuilderColumn[]; constraints?: BuilderConstraint[] }
+export interface BuilderTable {
+  /** `t:<nombre>`. */
+  id: string;
+  spec: BuilderTableSpec;
+  previous_spec: BuilderTableSpec | null;
+  /** Columnas en la base local al publicarse por primera vez; null = tabla nueva. */
+  before?: BuilderColumn[] | null;
+  before_constraints?: BuilderConstraint[];
+  change: "new" | "change";
+  revision: number;
+  status: BuilderItemStatus;
+  change_note?: string;
+  history: BuilderHistoryEntry[];
+  comments: BuilderComment[];
+  added_by?: string;
+}
+export interface BuilderCounts { in_review: number; changes_requested: number; approved: number; total: number }
+export interface BuilderModule {
+  id: string;
+  title: string;
+  summary?: string;
+  /** `epv module-put` la guarda como texto; módulos viejos pueden traer lista. */
+  notes?: string | string[];
+  endpoints: BuilderEndpoint[];
+  tables?: BuilderTable[];
+  comments: BuilderComment[];
+  status: BuilderModuleStatus;
+  version?: number;
+  sent_at?: string | null;
+  counts?: BuilderCounts;
+  table_counts?: BuilderCounts;
+  tables_missing?: string[];
+}
+
 export interface KnowledgeBaseInfo {
   exists: boolean;
   /** Ruta relativa elegida o detectada; vacía cuando no hay KB. */

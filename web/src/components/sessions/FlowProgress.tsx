@@ -1,4 +1,5 @@
 import type { FlowStageProgress, SessionFlow } from "../../types";
+import { pendingBadgeText } from "../api-contract/contract-pending";
 
 /**
  * El avance del flujo en el inspector: un riel vertical con una marca por etapa — verde las
@@ -7,7 +8,8 @@ import type { FlowStageProgress, SessionFlow } from "../../types";
  * Todo lo que pinta viene ya resuelto del servidor (flow-progress.ts, que lo lee del cycle dir).
  * Aquí no se deduce estado: sólo se le pone forma y reloj.
  */
-export function FlowProgress({ flow, now = Date.now() }: { flow: SessionFlow; now?: number }) {
+/** `apiPending`: endpoints y tablas del contrato que esperan a César; badge en la etapa `api-design`. */
+export function FlowProgress({ flow, now = Date.now(), apiPending = 0 }: { flow: SessionFlow; now?: number; apiPending?: number }) {
   const terminado = flow.done === flow.total;
   const desde = flow.stages.find((s) => s.status === "done")?.at;
   const hasta = [...flow.stages].reverse().find((s) => s.status === "done")?.at;
@@ -24,6 +26,7 @@ export function FlowProgress({ flow, now = Date.now() }: { flow: SessionFlow; no
         key={stage.key}
         stage={stage}
         now={now}
+        pending={stage.key === "api-design" ? apiPending : 0}
         last={i === flow.stages.length - 1}
         // El conector hereda el verde sólo cuando la etapa de ARRIBA está cumplida: así el riel
         // se llena exactamente hasta donde llegó el flujo.
@@ -36,7 +39,7 @@ export function FlowProgress({ flow, now = Date.now() }: { flow: SessionFlow; no
   </section>;
 }
 
-function StageRow({ stage, now, last, link }: { stage: FlowStageProgress; now: number; last: boolean; link: string }) {
+function StageRow({ stage, now, last, link, pending }: { stage: FlowStageProgress; now: number; last: boolean; link: string; pending: number }) {
   const meta = stageMeta(stage, now);
   return <li className={`ron-flow-row ${stage.status}${stage.override ? " is-override" : ""}`} aria-current={stage.status === "current" || stage.status === "failed" ? "step" : undefined}>
     <span className="ron-flow-rail">
@@ -47,6 +50,7 @@ function StageRow({ stage, now, last, link }: { stage: FlowStageProgress; now: n
       <span className="ron-flow-label">
         {stage.icon && <i aria-hidden="true">{stage.icon}</i>}
         <b>{stage.label}</b>
+        {pending > 0 && <span className="ron-contract-badge"><span aria-hidden="true">{pending}</span><span className="ron-sr">{pendingBadgeText(pending)}</span></span>}
       </span>
       {meta && <small>{meta}</small>}
     </span>

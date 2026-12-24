@@ -13,6 +13,8 @@ import "./styles.css";
 import "./theme-bridge.css";
 import "./screens.css";
 import "./ronin-shell.css";
+// Sección «Contrato API» del inspector (ambos temas). Va aquí y no en el componente: node:test no carga CSS.
+import "./components/api-contract/api-contract.css";
 // Tema EVA opcional: sólo pinta bajo html[data-ronin-theme="eva"]. Va al final para ganarle a todo lo
 // anterior con la misma especificidad. Apagado = este archivo no aplica ni una regla.
 import "./theme-eva.css";
