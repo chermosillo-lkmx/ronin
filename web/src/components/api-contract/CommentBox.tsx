@@ -63,7 +63,10 @@ export function CommentBox({ session, module, item, label, store, actions, onSen
     setError(null);
     setStatus("Enviando…");
     try {
-      await submitComment(actions, { module, item, text: draft.comment ?? "", images });
+      await submitComment(actions, {
+        module, item, text: draft.comment ?? "", images,
+        onUploaded: (uploaded) => update({ images: uploaded }),
+      });
       update({ comment: "", images: [] });
       setStatus("Comentario enviado.");
       onSent?.("Comentario enviado al agente.");

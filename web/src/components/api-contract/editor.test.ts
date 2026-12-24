@@ -392,3 +392,92 @@ test("conflicto: si el agente publica otra revisión después, el panel y reapli
   assert.equal(store.get(KEY).edit!.baseRevision, 3);
   assert.equal(store.get(KEY).edit!.form.summary, "v3");
 });
+
+// ---- Fix round 1 ----
+
+test("vaciar un campo llega vacío al builder (no se recupera lo de antes)", () => {
+  const spec = { ...fullSpec(), path_params: [{ name: "line_id", type: "uuid", required: true, description: "La línea" }] } as BuilderEndpointSpec;
+  const form = toEditableSpec(spec);
+  form.permission = "";
+  form.description = "  ";
+  form.rules = "";
+  form.errors = [];
+  form.path_params = form.path_params.map((row) => ({ ...row, description: "", required: false }));
+  form.body_example = "";
+  form.response_example = "";
+  const out = fromEditableSpec(form);
+  assert.ok("spec" in out, JSON.stringify(out));
+  const s = out.spec as unknown as Record<string, unknown>;
+  assert.equal("permission" in s, false);
+  assert.equal("description" in s, false);
+  assert.equal("rules" in s, false);
+  assert.equal("errors" in s, false);
+  assert.deepEqual(out.spec.path_params, [{ name: "line_id", type: "uuid", required: false }]);
+  assert.equal(out.spec.body && "example" in out.spec.body, false);
+  assert.equal("example" in out.spec.response, false);
+
+  // Vacíos que ya venían vacíos se quedan como venían (ida y vuelta idéntica).
+  const blanks = { ...endpointFixture().spec, description: "", rules: [], errors: [], query_params: [{ name: "q", type: "string", required: false, description: "" }] } as BuilderEndpointSpec;
+  const back = fromEditableSpec(toEditableSpec(blanks));
+  assert.ok("spec" in back);
+  assert.deepEqual(back.spec, blanks);
+});
+
+test("tabla: vaciar el resumen y la descripción de una columna los quita", () => {
+  const spec = { name: "fill", summary: "Rellenos", columns: [{ name: "id", type: "uuid", null: false, description: "Llave" }] };
+  const form = toEditableTable(spec);
+  form.summary = "";
+  form.columns = form.columns.map((c) => ({ ...c, description: "" }));
+  const out = fromEditableTable(form);
+  assert.ok("spec" in out);
+  assert.deepEqual(out.spec, { name: "fill", columns: [{ name: "id", type: "uuid", null: false }] });
+});
+
+test("listas sin tocar se mandan tal cual, aunque un elemento tenga saltos de línea", () => {
+  const spec = { ...endpointFixture().spec, rules: ["Una regla\ncon dos líneas", "  con espacios  "] } as BuilderEndpointSpec;
+  const back = fromEditableSpec(toEditableSpec(spec));
+  assert.ok("spec" in back);
+  assert.deepEqual(back.spec.rules, spec.rules);
+});
+
+test("status de respuesta y de errores: 100–599", () => {
+  const form = toEditableSpec(endpointFixture().spec);
+  form.response_status = "600";
+  form.errors = [{ status: "099", type: "", when: "", raw: {} }, { status: "999", type: "", when: "", raw: {} }, { status: "404", type: "", when: "", raw: {} }];
+  const out = fromEditableSpec(form);
+  assert.ok("errors" in out);
+  assert.ok(out.errors.response_status);
+  assert.ok(out.errors["errors.0.status"]);
+  assert.ok(out.errors["errors.1.status"]);
+  assert.equal(out.errors["errors.2.status"], undefined);
+});
+
+test("un nombre de imagen raro del builder no se cita: error y sin comentario", async () => {
+  for (const bad of ["../x.png", "0123456789abcdef.svg", "0123456789ABCDEF.png", "x) ![a](http://evil/x.png"]) {
+    const { actions, calls } = fakeActions({ post: (path) => (path === "api/images" ? { name: bad } : moduleFixture()) });
+    await assert.rejects(
+      submitComment(actions, { module: "lie_321", item: null, text: "hola", images: [{ dataUrl: "data:image/png;base64,AAAA", type: "image/png", size: 3 }] }),
+      /nombre de imagen/,
+    );
+    assert.deepEqual(calls.map((c) => c.path), ["api/images"], bad);
+  }
+});
+
+test("si el comentario falla tras subir, reintentar no vuelve a subir las imágenes", async () => {
+  let fail = true;
+  const { actions, calls } = fakeActions({
+    post: (path) => {
+      if (path === "api/images") return { name: "0123456789abcdef.png" };
+      if (fail) throw new BuilderRequestError("el builder respondió 502", 502);
+      return moduleFixture();
+    },
+  });
+  let kept: Array<{ name?: string }> = [{ }];
+  const images = [{ dataUrl: "data:image/png;base64,AAAA", type: "image/png", size: 3 }];
+  await assert.rejects(submitComment(actions, { module: "lie_321", item: null, text: "hola", images, onUploaded: (next) => { kept = next; } }), /502/);
+  assert.equal(kept[0]!.name, "0123456789abcdef.png");
+  fail = false;
+  await submitComment(actions, { module: "lie_321", item: null, text: "hola", images: kept as never });
+  assert.deepEqual(calls.map((c) => c.path), ["api/images", "api/modules/lie_321/comment", "api/modules/lie_321/comment"]);
+  assert.deepEqual(calls[2]!.body, { text: "hola\n![imagen](images/0123456789abcdef.png)" });
+});

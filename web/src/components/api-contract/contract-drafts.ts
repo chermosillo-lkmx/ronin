@@ -30,7 +30,8 @@ export interface ContractDraft {
   newTable?: string;
 }
 
-export interface PastedImage { dataUrl: string; type: string; size: number }
+/** Imagen pegada; `name` = ya subida al builder (un reintento no la vuelve a subir). */
+export interface PastedImage { dataUrl: string; type: string; size: number; name?: string }
 
 /**
  * Lo que César edita, sobre la revisión que vio (`baseRevision`/`baseSpec`). Un poll con otra

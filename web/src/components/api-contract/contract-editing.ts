@@ -142,17 +142,31 @@ export function approveShown(actions: BuilderActions, module: string, item: { id
 
 export const imageMark = (name: string) => `![imagen](images/${name})`;
 
-/** Sube las imágenes pegadas y luego manda el comentario con una marca por imagen. */
-export async function submitComment(actions: BuilderActions, { module, item, text, images }: {
+/** Nombre que devuelve el builder al subir una imagen (`IMAGE_NAME` de store.py). */
+export const IMAGE_NAME = /^[0-9a-f]{16}\.(png|jpg|gif|webp)$/;
+
+/**
+ * Sube las imágenes pegadas que aún no tienen nombre y luego manda el comentario con una marca por
+ * imagen. `onUploaded` recibe la lista con los nombres ya subidos: si el comentario falla, el
+ * reintento no vuelve a subirlas. Un nombre que no es de imagen del builder no se cita.
+ */
+export async function submitComment(actions: BuilderActions, { module, item, text, images, onUploaded }: {
   module: string;
   item: string | null;
   text: string;
   images: readonly PastedImage[];
+  onUploaded?: (images: PastedImage[]) => void;
 }) {
   if (!text.trim() && images.length === 0) throw new Error("Escribe el comentario o pega una imagen.");
-  const names: string[] = [];
-  for (const image of images) names.push(await actions.uploadImage(image.dataUrl));
-  const body = [text.trim(), ...names.map(imageMark)].filter(Boolean).join("\n");
+  const done = [...images];
+  for (let i = 0; i < done.length; i++) {
+    if (done[i]!.name) continue;
+    const name = await actions.uploadImage(done[i]!.dataUrl);
+    if (typeof name !== "string" || !IMAGE_NAME.test(name)) throw new Error("El builder devolvió un nombre de imagen no válido; no se mandó el comentario.");
+    done[i] = { ...done[i]!, name };
+    onUploaded?.([...done]);
+  }
+  const body = [text.trim(), ...done.map((image) => imageMark(image.name!))].filter(Boolean).join("\n");
   return actions.comment(module, item, body);
 }
 

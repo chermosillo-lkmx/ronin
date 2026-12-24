@@ -78,10 +78,25 @@ const has = (obj: unknown, key: string) => isPlain(obj) && Object.prototype.hasO
 const str = (value: unknown) => (typeof value === "string" ? value : value === undefined || value === null ? "" : String(value));
 const exampleText = (value: unknown) => (value === undefined ? "" : JSON.stringify(value, null, 2));
 
-/** Pone `key` si trae algo, o si ya venía (con lo que venía, si César lo dejó vacío). */
+/** Vacío como lo cuenta el builder: ausente, null, "", [] o false. */
+const isBlank = (value: unknown) => value === undefined || value === null || value === false
+  || (typeof value === "string" && !value.trim()) || (Array.isArray(value) && value.length === 0);
+
+/**
+ * Pone `key` si trae algo. Vacío: si ya venía vacío se deja como venía (ida y vuelta idéntica);
+ * si traía algo, César lo vació y la llave se quita (el builder reemplaza el spec completo).
+ */
 function optional(out: Plain, key: string, value: unknown, raw: unknown, empty: boolean): void {
   if (!empty) out[key] = value;
-  else if (has(raw, key)) out[key] = (raw as Plain)[key];
+  else if (has(raw, key) && isBlank((raw as Plain)[key])) out[key] = (raw as Plain)[key];
+}
+
+/** Status HTTP: tres dígitos, de 100 a 599. */
+const STATUS_ERROR = "El status debe ser un número de 100 a 599.";
+function statusOf(text: string): number | null {
+  const trimmed = text.trim();
+  const n = Number(trimmed);
+  return /^\d{3}$/.test(trimmed) && n >= 100 && n <= 599 ? n : null;
 }
 
 function extras(raw: unknown, known: readonly string[]): Plain {
@@ -103,7 +118,8 @@ function fromFieldRows(rows: FieldRow[], prefix: string, errors: FormErrors): Pl
     if (!row.name.trim()) errors[`${prefix}.${i}.name`] = "Falta el nombre.";
     out.name = row.name.trim();
     optional(out, "type", row.type.trim(), row.raw, !row.type.trim());
-    optional(out, "required", row.required, row.raw, !row.required);
+    // Desmarcar `required` manda `false` explícito si el campo lo traía.
+    if (row.required || has(row.raw, "required")) out.required = row.required;
     optional(out, "description", row.description, row.raw, !row.description.trim());
     return out;
   });
@@ -232,9 +248,9 @@ export function fromEditableSpec(form: EndpointForm): FromForm<BuilderEndpointSp
   // response
   const baseResponse = isPlain(base.response) ? base.response : null;
   const response: Plain = extras(baseResponse, ["status", "example", "fields"]);
-  const status = Number(form.response_status.trim());
-  if (!/^\d{3}$/.test(form.response_status.trim()) || status < 100 || status > 599) errors.response_status = "El status debe ser un número de 100 a 599.";
-  response.status = status;
+  const status = statusOf(form.response_status);
+  if (status === null) errors.response_status = STATUS_ERROR;
+  response.status = status ?? Number(form.response_status.trim());
   const responseExample = parseExample(form.response_example);
   if ("error" in responseExample) errors.response_example = responseExample.error;
   else optional(response, "example", responseExample.value, baseResponse, responseExample.value === undefined);
@@ -244,9 +260,9 @@ export function fromEditableSpec(form: EndpointForm): FromForm<BuilderEndpointSp
 
   const errorRows = form.errors.map((row, i) => {
     const item: Plain = extras(row.raw, ["status", "type", "when"]);
-    const n = Number(row.status.trim());
-    if (!/^\d{3}$/.test(row.status.trim())) errors[`errors.${i}.status`] = "El status debe ser un número de 100 a 599.";
-    item.status = n;
+    const n = statusOf(row.status);
+    if (n === null) errors[`errors.${i}.status`] = STATUS_ERROR;
+    item.status = n ?? Number(row.status.trim());
     optional(item, "type", row.type.trim(), row.raw, !row.type.trim());
     optional(item, "when", row.when, row.raw, !row.when.trim());
     return item;
@@ -265,6 +281,8 @@ export function fromEditableSpec(form: EndpointForm): FromForm<BuilderEndpointSp
   optional(out, "tables", tableRows, base, tableRows.length === 0);
 
   for (const key of LIST_KEYS) {
+    // Sin tocar: tal cual venía (un elemento con saltos de línea o espacios no se parte).
+    if (has(base, key) && form[key] === listText(base[key])) { out[key] = base[key]; continue; }
     const list = linesOf(form[key]);
     optional(out, key, list, base, list.length === 0);
   }
