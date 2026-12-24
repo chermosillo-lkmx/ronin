@@ -22,7 +22,10 @@ const defaultDeps: ContractDeps = { getSessionContract, builderGet };
 export async function loadContractSnapshot(session: string, deps: ContractDeps = defaultDeps): Promise<ContractSnapshot> {
   const contract = await deps.getSessionContract(session);
   if (!contract) return { session, contract: null, module: null, error: "No se pudo leer el contrato de la sesión" };
-  if (contract.kind !== "module" || contract.builder.state === "failed") return { session, contract, module: null, error: null };
+  if (contract.kind !== "module") return { session, contract, module: null, error: null };
+  if (contract.builder.state === "failed") {
+    return { session, contract, module: null, error: contract.builder.error ?? "El builder no arrancó", ...(contract.builder.hint ? { hint: contract.builder.hint } : {}) };
+  }
   try {
     const module = await deps.builderGet<BuilderModule>(`api/modules/${encodeURIComponent(contract.module)}`);
     return { session, contract, module, error: null };
@@ -30,6 +33,19 @@ export async function loadContractSnapshot(session: string, deps: ContractDeps =
     const hint = failure instanceof BuilderRequestError ? failure.hint ?? contract.builder.hint : contract.builder.hint;
     return { session, contract, module: null, error: (failure as Error).message, ...(hint ? { hint } : {}) };
   }
+}
+
+/**
+ * Une el resultado de un poll con lo último bueno: un poll fallido (contrato null o módulo sin leer)
+ * no tira la vista. Conserva el contrato y el módulo anteriores de la misma sesión y deja `error`
+ * para el aviso «No se pudo actualizar; mostrando lo último».
+ */
+export function mergeSnapshot(prev: ContractSnapshot | null, next: ContractSnapshot): ContractSnapshot {
+  if (!next.error || !prev || prev.session !== next.session) return next;
+  const contract = next.contract ?? prev.contract;
+  const sameModule = contract?.kind === "module" && prev.contract?.kind === "module" && prev.contract.module === contract.module;
+  const module = next.module ?? (sameModule ? prev.module : null);
+  return { ...next, contract, module };
 }
 
 export interface PollTimers {
@@ -56,13 +72,16 @@ export function createContractPoller<T>({ load, onResult, intervalMs, timers = r
   let stopped = false;
   let timer: unknown = null;
   let inFlight = false;
+  /** Un `refresh()` pedido durante una carga: se hace una carga más al terminar, no se pierde. */
+  let again = false;
 
   const cancel = () => {
     if (timer !== null) timers.clear(timer);
     timer = null;
   };
   const run = async () => {
-    if (stopped || inFlight) return;
+    if (stopped) return;
+    if (inFlight) { again = true; return; }
     inFlight = true;
     cancel();
     try {
@@ -73,6 +92,7 @@ export function createContractPoller<T>({ load, onResult, intervalMs, timers = r
     } finally {
       inFlight = false;
     }
+    if (again && !stopped) { again = false; return run(); }
     if (!stopped && visible && timer === null) timer = timers.set(() => { timer = null; void run(); }, intervalMs);
   };
 
@@ -120,7 +140,7 @@ export function useContractPolling(session: string, { intervalMs = 3000, visible
   useEffect(() => {
     const current = createContractPoller({
       load: () => loadContractSnapshot(session),
-      onResult: (next) => { setSnapshot(next); report.current?.(next); },
+      onResult: (next) => { setSnapshot((prev) => mergeSnapshot(prev, next)); report.current?.(next); },
       intervalMs,
     });
     poller.current = current;

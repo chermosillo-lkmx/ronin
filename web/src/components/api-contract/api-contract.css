@@ -20,6 +20,8 @@
 .ron-contract-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 .ron-contract-head h3 { margin: 0; color: var(--color-neutral-400); font: 600 10px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .08em; text-transform: uppercase; }
 .ron-contract-rule { flex: 1; min-width: 12px; height: 1px; background: var(--color-divider); }
+.ron-contract-kanji { display: none; }
+.ron-contract-stale { margin: 6px 0; padding: 4px 8px; border-left: 2px solid var(--status-warn); background: var(--status-warn-tint); }
 .ron-contract-count { color: var(--status-warn); font-size: 10.5px; }
 
 .ron-contract p { margin: 6px 0; color: var(--color-neutral-300); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
@@ -123,7 +125,7 @@
 
 /* ═══ EVA ════════════════════════════════════════════════════════════════════════════════ */
 :root[data-ronin-theme="eva"] .ron-contract-head h3 { color: var(--eu-accent); text-shadow: var(--eu-text-glow); }
-:root[data-ronin-theme="eva"] .ron-contract-head h3::before { content: "契約設計"; margin-right: 6px; color: var(--eu-ink); font-family: var(--eva-mincho, serif); text-shadow: none; }
+:root[data-ronin-theme="eva"] .ron-contract-kanji { display: inline; color: var(--eu-ink); font: 800 12px/1 var(--eva-mincho, serif); }
 :root[data-ronin-theme="eva"] .ron-contract-rule { background: var(--eu-border); }
 :root[data-ronin-theme="eva"] .ron-contract :is(.ron-contract-status, .ron-contract-method, .ron-contract-item, .ron-contract-json, .ron-contract-revdiff, .ron-contract-cvn, .ron-contract-cvn-col, .ron-contract-thread li, .ron-contract-service, .ron-contract-shot, blockquote),
 :root[data-ronin-theme="eva"] .ron-contract-badge { border-radius: 0; }

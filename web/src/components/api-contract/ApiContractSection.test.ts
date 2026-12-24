@@ -4,6 +4,7 @@ import { createElement } from "react";
 import { renderToString } from "react-dom/server";
 import { ApiContractSection, type ContractSectionProps } from "./ApiContractSection.js";
 import { createDraftStore } from "./contract-drafts.js";
+import { createContractPoller, mergeSnapshot, type ContractSnapshot } from "./useContractPolling.js";
 import { contractFixture, endpointFixture, moduleFixture, runningBuilder } from "./fixtures.js";
 import type { BuilderModule, OpenApiCheck, SessionContract, SessionFlow } from "../../types.js";
 
@@ -193,4 +194,54 @@ test("encabezados en orden: nunca saltan un nivel", () => {
   const levels = [...html.matchAll(/<h([1-6])/g)].map((m) => Number(m[1]));
   assert.equal(levels[0], 3);
   for (let i = 1; i < levels.length; i++) assert.ok(levels[i]! <= levels[i - 1]! + 1, `salto h${levels[i - 1]} → h${levels[i]}`);
+});
+
+test("poll ok → falla → ok: la vista del módulo y el elemento elegido no cambian; el aviso es cortés", async () => {
+  const good = { session: "s1", contract: contractFixture(), module: moduleFixture(), error: null };
+  const results = [
+    good,
+    { session: "s1", contract: contractFixture(), module: null, error: "el builder no responde", hint: "python3 server.py" },
+    { session: "s1", contract: null, module: null, error: "No se pudo leer el contrato de la sesión" },
+    good,
+  ];
+  const seen: ContractSnapshot[] = [];
+  let state: ContractSnapshot | null = null;
+  let i = 0;
+  const timers = { set: () => 0, clear: () => {} };
+  const poller = createContractPoller({ load: async () => results[i++]!, onResult: (next) => { state = mergeSnapshot(state, next); seen.push(state); }, intervalMs: 3000, timers });
+  poller.setVisible(true);
+  for (let n = 0; n < 4; n++) { await new Promise((r) => setImmediate(r)); if (n < 3) await poller.refresh(); }
+  poller.stop();
+  assert.equal(seen.length, 4);
+
+  const view = (snapshot: ContractSnapshot) => renderToString(createElement(ApiContractSection, {
+    session: { name: "s1" }, initial: snapshot, initialSelected: "fills_get", drafts: createDraftStore(),
+  }));
+  const module = (html: string) => html.slice(html.indexOf("ron-contract-module"));
+  const [ok1, failModule, failContract, ok2] = seen.map(view);
+  for (const html of [failModule, failContract]) {
+    assert.match(html, /role="status"[^>]*>.*No se pudo actualizar; mostrando lo último/);
+    assert.doesNotMatch(html, /El builder no responde:/);
+    assert.equal(module(html), module(ok1!));
+    assert.match(html, /aria-current="true"[^>]*><span class="ron-contract-method GET">GET<\/span><span class="ron-contract-item-path">\/api\/v1\/fills\/\{fill_id\}/);
+  }
+  assert.match(failModule!, /python3 server.py/);
+  assert.equal(ok2, ok1);
+  assert.doesNotMatch(ok2!, /No se pudo actualizar/);
+});
+
+test("sin módulo bueno anterior, un fallo sí muestra que el builder no responde", () => {
+  const html = render(contractFixture(), null, {}, "el builder no responde", "python3 server.py");
+  assert.match(html, /El builder no responde: el builder no responde/);
+  assert.doesNotMatch(html, /mostrando lo último/);
+});
+
+test("el kanji EVA queda fuera del nombre accesible del encabezado", () => {
+  const html = render(contractFixture({ kind: "none" } as never));
+  assert.match(html, /<span class="ron-contract-kanji" aria-hidden="true">契約設計<\/span><h3[^>]*>Contrato API<\/h3>/);
+});
+
+test("`skip` rechazado por `david` dice César", () => {
+  const plain = text(render(contractFixture({ kind: "skip", reason: "Sólo cambia una consulta interna", rejected: { reason: "sí cambia", by: "david", at: 1 } } as never)));
+  assert.match(plain, /Rechazado por César: sí cambia/);
 });

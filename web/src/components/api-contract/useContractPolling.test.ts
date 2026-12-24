@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { BuilderRequestError } from "../../api.js";
-import { createContractPoller, loadContractSnapshot, type PollTimers } from "./useContractPolling.js";
+import { createContractPoller, loadContractSnapshot, mergeSnapshot, type PollTimers } from "./useContractPolling.js";
 import { contractFixture, moduleFixture, runningBuilder } from "./fixtures.js";
 
 function fakeTimers() {
@@ -103,4 +103,41 @@ test("loadContractSnapshot: sin módulo (none/skip) no pide nada al builder", as
   });
   assert.equal(asked, false);
   assert.equal(snapshot.contract?.kind, "skip");
+});
+
+test("refresh() durante una carga en vuelo no se pierde: hace UNA carga más al terminar", async () => {
+  const { timers } = fakeTimers();
+  const releases: Array<(n: number) => void> = [];
+  let loads = 0;
+  const poller = createContractPoller({ load: () => { loads++; return new Promise<number>((r) => { releases.push(r); }); }, onResult: () => {}, intervalMs: 3000, timers });
+  poller.setVisible(true);
+  assert.equal(loads, 1);
+  void poller.refresh();
+  void poller.refresh();
+  assert.equal(loads, 1);
+  releases[0]!(1);
+  await tick();
+  assert.equal(loads, 2);
+  releases[1]!(2);
+  await tick();
+  assert.equal(loads, 2);
+  poller.stop();
+});
+
+test("mergeSnapshot: un poll fallido conserva el contrato y el módulo buenos de la sesión", () => {
+  const good = { session: "s1", contract: contractFixture(), module: moduleFixture(), error: null };
+  const failedModule = { session: "s1", contract: contractFixture(), module: null, error: "el builder no responde", hint: "python3 server.py" };
+  const merged = mergeSnapshot(good, failedModule);
+  assert.equal(merged.module, good.module);
+  assert.equal(merged.error, "el builder no responde");
+  assert.equal(merged.hint, "python3 server.py");
+  const failedContract = { session: "s1", contract: null, module: null, error: "No se pudo leer el contrato de la sesión" };
+  const kept = mergeSnapshot(good, failedContract);
+  assert.equal(kept.contract, good.contract);
+  assert.equal(kept.module, good.module);
+  // Un poll bueno reemplaza todo y limpia el error.
+  assert.deepEqual(mergeSnapshot(kept, good), good);
+  // Otra sesión u otro módulo no heredan nada.
+  assert.equal(mergeSnapshot({ ...good, session: "s2" }, failedModule).module, null);
+  assert.equal(mergeSnapshot(good, { ...failedModule, contract: contractFixture({ module: "otro" } as never) }).module, null);
 });
