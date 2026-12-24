@@ -1,7 +1,7 @@
 import type { PerfBucket, PerfReport } from "./components/perf/model";
 import type { GatesSnapshot, RunSummary, TelegramRepoRow, TelegramStatus } from "./types";
 import type { SkillDistillState, SkillLearningView, SkillProposalAction, SkillProposalDetail, SkillProposalSummary, SkillResolution } from "./types";
-import type { BackendBuilderSettings, BuilderStatus, SessionContract, DistillState, EngineChoice, KnowledgeBaseGeneration, KnowledgeBaseInfo, MemoryAction, MemoryKind, RepoMemoryView, TestCasesFile, TestMatrixRow, TestRepoConfig, TestRun, TestSelection, TestStartResult, TestSuite, PreflightCheck, PromptTemplate, RepoOverrideConfig, ReportMeta, ReposConfig, SessionCleanupReport, SessionPresentation, SkillDocument, SkillRef, SkillSummary, TmuxInventoryResult, TmuxSessionInfo, ProposalStatus, TrustedRoots, WorkflowAnalysis, WorkflowCatalog, WorkflowCatalogItem, WorkflowConfig, WorkflowProposal } from "./types";
+import type { BackendBuilderSettings, BuilderStatus, OpenApiCheck, SessionContract, DistillState, EngineChoice, KnowledgeBaseGeneration, KnowledgeBaseInfo, MemoryAction, MemoryKind, RepoMemoryView, TestCasesFile, TestMatrixRow, TestRepoConfig, TestRun, TestSelection, TestStartResult, TestSuite, PreflightCheck, PromptTemplate, RepoOverrideConfig, ReportMeta, ReposConfig, SessionCleanupReport, SessionPresentation, SkillDocument, SkillRef, SkillSummary, TmuxInventoryResult, TmuxSessionInfo, ProposalStatus, TrustedRoots, WorkflowAnalysis, WorkflowCatalog, WorkflowCatalogItem, WorkflowConfig, WorkflowProposal } from "./types";
 
 /** Carries the server's {path, code} (T11/T13) so a save failure can be shown per-field, or as
  *  a clear "someone is mid-flight on this stage" message (STAGE_IN_FLIGHT, T13), not just text. */
@@ -383,6 +383,13 @@ export async function getBuilderStatus(): Promise<BuilderStatus | null> {
 
 export async function getSessionContract(session: string): Promise<SessionContract | null> {
   const r = await fetch(`/api/backend-builder/sessions/${encodeURIComponent(session)}/contract`).catch(() => null);
+  return r?.ok ? r.json() : null;
+}
+
+/** Contraste de `current` con el OpenAPI del servicio local; `null` si la ruta falla (400/404/409/502). */
+export async function checkOpenApi(session: string, module: string, endpoint: string): Promise<OpenApiCheck | null> {
+  const query = new URLSearchParams({ session, module, endpoint });
+  const r = await fetch(`/api/backend-builder/openapi-check?${query}`).catch(() => null);
   return r?.ok ? r.json() : null;
 }
 

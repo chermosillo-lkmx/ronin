@@ -1,0 +1,76 @@
+{
+  "openapi": "3.1.0",
+  "info": { "title": "Liebre API", "version": "0.1.0" },
+  "paths": {
+    "/api/v1/businesses/{businessId}/invoices/{invoice}/payments": {
+      "parameters": [
+        { "name": "businessId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid", "title": "Businessid" } }
+      ],
+      "get": {
+        "summary": "List Payments",
+        "operationId": "list_payments",
+        "parameters": [
+          { "name": "invoice", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid", "title": "Invoice" } }
+        ],
+        "responses": {
+          "200": { "description": "Successful Response", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/PaymentOut" } } } } }
+        }
+      },
+      "post": {
+        "summary": "Create Payment",
+        "operationId": "create_payment",
+        "parameters": [
+          { "name": "invoice", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid", "title": "Invoice" } },
+          { "name": "dry_run", "in": "query", "required": false, "schema": { "type": "boolean", "default": false, "title": "Dry Run" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PaymentCreate" } } }
+        },
+        "responses": {
+          "201": { "description": "Successful Response", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PaymentOut" } } } },
+          "404": { "description": "Not Found" },
+          "422": { "description": "Validation Error", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/HTTPValidationError" } } } }
+        }
+      }
+    },
+    "/api/v1/health": {
+      "get": { "summary": "Health", "operationId": "health", "responses": { "200": { "description": "ok", "content": { "application/json": { "schema": {} } } } } }
+    }
+  },
+  "components": {
+    "schemas": {
+      "PaymentCreate": {
+        "type": "object",
+        "title": "PaymentCreate",
+        "properties": {
+          "amount": { "type": "number", "title": "Amount" },
+          "paid_at": { "type": "string", "format": "date", "title": "Paid At" },
+          "note": { "anyOf": [{ "type": "string" }, { "type": "null" }], "title": "Note" },
+          "tags": { "type": "array", "items": { "type": "string" }, "title": "Tags" }
+        },
+        "required": ["amount", "paid_at"]
+      },
+      "PaymentOut": {
+        "type": "object",
+        "title": "PaymentOut",
+        "properties": {
+          "id": { "type": "string", "format": "uuid", "title": "Id" },
+          "amount": { "type": "number", "title": "Amount" },
+          "status": { "$ref": "#/components/schemas/PaymentStatus" }
+        },
+        "required": ["id", "amount", "status"]
+      },
+      "PaymentStatus": { "type": "string", "enum": ["pending", "applied"], "title": "PaymentStatus" },
+      "HTTPValidationError": {
+        "type": "object",
+        "properties": { "detail": { "type": "array", "items": { "$ref": "#/components/schemas/ValidationError" } } }
+      },
+      "ValidationError": {
+        "type": "object",
+        "properties": { "loc": { "type": "array", "items": { "anyOf": [{ "type": "string" }, { "type": "integer" }] } }, "msg": { "type": "string" }, "type": { "type": "string" } },
+        "required": ["loc", "msg", "type"]
+      }
+    }
+  }
+}

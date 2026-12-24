@@ -1,0 +1,21 @@
+{
+  "openapi": "3.1.0",
+  "info": { "title": "Ciclo", "version": "0.1.0" },
+  "paths": {
+    "/api/v1/nodes/{node_id}": {
+      "get": {
+        "operationId": "get_node",
+        "parameters": [{ "name": "node_id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": {
+          "200": { "description": "ok", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/NodeA" } } } }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "NodeA": { "type": "object", "properties": { "id": { "type": "integer" }, "child": { "$ref": "#/components/schemas/NodeB" } } },
+      "NodeB": { "type": "object", "properties": { "parent": { "$ref": "#/components/schemas/NodeA" } } }
+    }
+  }
+}

@@ -144,6 +144,26 @@ export type SessionContract = ContractState & {
   serviceUrl?: string;
 };
 
+/** Campo de un endpoint en la forma comparable; `type` es legible (`uuid`, `string[]`, `object{a,b}`). */
+export interface EndpointField { name: string; type: string; required?: boolean }
+/** Un endpoint (lo de hoy o lo que dice el OpenAPI del servicio) en la forma comparable. */
+export interface EndpointShape {
+  method: string;
+  path: string;
+  pathParams: EndpointField[];
+  queryParams: EndpointField[];
+  body: EndpointField[];
+  response: { status: number; fields: EndpointField[] };
+  errors: number[];
+  permission?: string;
+}
+export interface FieldDiff { where: string; kind: "added" | "removed" | "changed"; current?: string; service?: string }
+/** `GET /api/backend-builder/openapi-check`: lo de hoy contra el servicio corriendo. */
+export type OpenApiCheck =
+  | { state: "match" }
+  | { state: "differs"; diffs: FieldDiff[]; service: EndpointShape }
+  | { state: "unverified"; why: "no-url" | "unreachable" | "timeout" | "invalid-json" | "operation-not-found" | "unresolvable" };
+
 export interface KnowledgeBaseInfo {
   exists: boolean;
   /** Ruta relativa elegida o detectada; vacía cuando no hay KB. */

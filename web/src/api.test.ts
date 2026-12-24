@@ -309,3 +309,22 @@ test("wrappers del builder: error HTTP lanza BuilderRequestError con status y me
     globalThis.fetch = originalFetch;
   }
 });
+
+test("checkOpenApi: query codificada y null cuando la ruta falla", async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    const calls: string[] = [];
+    globalThis.fetch = async (input: string | URL | Request) => {
+      calls.push(String(input));
+      return new Response(JSON.stringify({ state: "unverified", why: "no-url" }));
+    };
+    assert.deepEqual(await api.checkOpenApi("mi sesión", "lie_321", "create&x"), { state: "unverified", why: "no-url" });
+    assert.equal(calls[0], "/api/backend-builder/openapi-check?session=mi+sesi%C3%B3n&module=lie_321&endpoint=create%26x");
+    globalThis.fetch = async () => new Response(JSON.stringify({ error: "NO_CURRENT" }), { status: 409 });
+    assert.equal(await api.checkOpenApi("s", "m", "e"), null);
+    globalThis.fetch = async () => { throw new TypeError("offline"); };
+    assert.equal(await api.checkOpenApi("s", "m", "e"), null);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
