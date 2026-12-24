@@ -153,15 +153,18 @@ export interface EndpointShape {
   pathParams: EndpointField[];
   queryParams: EndpointField[];
   body: EndpointField[];
-  response: { status: number; fields: EndpointField[] };
+  bodyIsArray: boolean;
+  response: { status: number; fields: EndpointField[]; isArray: boolean };
   errors: number[];
   permission?: string;
 }
+/** Lo que el servicio no expone y por eso no se comparó. */
+export type UncheckedAspect = "errors" | "permission";
 export interface FieldDiff { where: string; kind: "added" | "removed" | "changed"; current?: string; service?: string }
 /** `GET /api/backend-builder/openapi-check`: lo de hoy contra el servicio corriendo. */
 export type OpenApiCheck =
-  | { state: "match" }
-  | { state: "differs"; diffs: FieldDiff[]; service: EndpointShape }
+  | { state: "match"; unchecked: UncheckedAspect[] }
+  | { state: "differs"; diffs: FieldDiff[]; service: EndpointShape; unchecked: UncheckedAspect[] }
   | { state: "unverified"; why: "no-url" | "unreachable" | "timeout" | "invalid-json" | "operation-not-found" | "unresolvable" };
 
 export interface KnowledgeBaseInfo {

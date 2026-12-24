@@ -2,16 +2,18 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
+import express from "express";
 import {
   builderShape,
   compareShapes,
+  uncheckedAspects,
   createOpenApiFetcher,
   localOpenApiUrl,
   operationContract,
   type EndpointShape,
   type OpenApiFetch,
 } from "./openapi.js";
-import { openApiCheck, type OpenApiCheckDeps } from "./routes.js";
+import { createContractRouter, openApiCheck, type OpenApiCheckDeps } from "./routes.js";
 
 const FIXTURES = join(import.meta.dirname, "fixtures");
 const fixture = (name: string): Record<string, any> => JSON.parse(readFileSync(join(FIXTURES, `openapi-${name}.json`), "utf8"));
@@ -42,8 +44,8 @@ const current = () => ({
   permission: "business:invoices:update",
 });
 
-function serviceShape(doc: unknown, method = "POST", path = current().path): EndpointShape {
-  const shape = operationContract(doc, method, path);
+function serviceShape(doc: unknown, method = "POST", path = current().path, status?: number): EndpointShape {
+  const shape = operationContract(doc, method, path, status);
   assert.ok(!("error" in shape), `esperaba una operación, llegó ${JSON.stringify(shape)}`);
   return shape;
 }
@@ -87,7 +89,7 @@ test("compareShapes: requerido distinto y tipo de arreglo por familia de sus ele
   const diffs = compareShapes(builderShape(current())!, serviceShape(doc));
   assert.deepEqual(diffs, [
     { where: "body.paid_at", kind: "changed", current: "date, requerido", service: "date, opcional" },
-    { where: "body.tags", kind: "changed", current: "string[]", service: "array<integer>, opcional" },
+    { where: "body.tags", kind: "changed", current: "string[], opcional", service: "array<integer>, opcional" },
   ]);
 });
 
@@ -98,7 +100,7 @@ test("compareShapes: familias de texto y número; formatos distintos sí cuentan
   assert.deepEqual(compareShapes(builderShape(mine)!, serviceShape(doc)), []);
   mine.response.fields[0] = { name: "id", type: "date" };
   assert.deepEqual(compareShapes(builderShape(mine)!, serviceShape(doc)), [
-    { where: "response.id", kind: "changed", current: "date", service: "uuid, requerido" },
+    { where: "response.id", kind: "changed", current: "date", service: "uuid" },
   ]);
 });
 
@@ -132,9 +134,9 @@ test("operationContract: path params por posición aunque cambien los nombres", 
 test("operationContract: resuelve $ref (body, respuesta, enum) y un $ref circular → unresolvable", () => {
   const service = serviceShape(fixture("fastapi"));
   assert.deepEqual(service.response.fields, [
-    { name: "id", type: "uuid", required: true },
-    { name: "amount", type: "number", required: true },
-    { name: "status", type: "string", required: true },
+    { name: "id", type: "uuid" },
+    { name: "amount", type: "number" },
+    { name: "status", type: "string" },
   ]);
   const listed = serviceShape(fixture("fastapi"), "GET");
   assert.deepEqual(listed.response.fields.map((field) => field.name), ["id", "amount", "status"]);
@@ -268,7 +270,7 @@ const query = { session: "s1", module: "pagos", endpoint: "create_payment" };
 
 test("openApiCheck: match, differs con la forma del servicio, y unverified sin match", async () => {
   const builderCalls: string[] = [];
-  assert.deepEqual(await openApiCheck(query, routeDeps({ serviceUrl: "http://127.0.0.1:8000", builderCalls })), { status: 200, body: { state: "match" } });
+  assert.deepEqual(await openApiCheck(query, routeDeps({ serviceUrl: "http://127.0.0.1:8000", builderCalls })), { status: 200, body: { state: "match", unchecked: ["permission"] } });
   assert.deepEqual(builderCalls, ["api/modules/pagos"]);
 
   const doc = fixture("fastapi");
@@ -277,6 +279,7 @@ test("openApiCheck: match, differs con la forma del servicio, y unverified sin m
   assert.equal(differs.status, 200);
   assert.equal((differs.body as { state: string }).state, "differs");
   assert.deepEqual((differs.body as { diffs: unknown }).diffs, [{ where: "body.note", kind: "removed", current: "string, opcional" }]);
+  assert.deepEqual((differs.body as { unchecked: unknown }).unchecked, ["permission"]);
   assert.equal((differs.body as { service: EndpointShape }).service.path, "/api/v1/businesses/{businessId}/invoices/{invoice}/payments");
 
   for (const [doc, why] of [[fixture("cycle"), "operation-not-found"], [{ paths: {} }, "operation-not-found"]] as const) {
@@ -326,4 +329,156 @@ test("openApiCheck: parámetros inválidos → 400; módulo, endpoint o current 
   assert.deepEqual(await openApiCheck(query, routeDeps({ serviceUrl: "http://127.0.0.1:8000", fetch, builderStatus: 404 })), { status: 404, body: { error: "MODULE_NOT_FOUND" } });
   assert.deepEqual(await openApiCheck(query, routeDeps({ serviceUrl: "http://127.0.0.1:8000", fetch, builderStatus: 502 })), { status: 502, body: { error: "BUILDER_UNAVAILABLE" } });
   assert.deepEqual(fetch.calls, []);
+});
+
+// ---- fix round 1 ----
+
+const POST_PATH = "/api/v1/businesses/{businessId}/invoices/{invoice}/payments";
+
+test("errores: 404 del builder que el servicio no declara → removed; código nuevo del servicio → added", () => {
+  const doc = fixture("fastapi");
+  const responses = doc.paths[POST_PATH].post.responses;
+  delete responses["404"];
+  responses["409"] = { description: "Conflict" };
+  const service = serviceShape(doc);
+  assert.deepEqual(compareShapes(builderShape(current())!, service), [
+    { where: "errors.404", kind: "removed", current: "404" },
+    { where: "errors.409", kind: "added", service: "409" },
+  ]);
+  assert.deepEqual(uncheckedAspects(builderShape(current())!, service), ["permission"]);
+});
+
+test("errores: un servicio que sólo declara 422 → errores sin verificar; 422 cuenta sólo si el builder lo declara", () => {
+  const doc = fixture("fastapi");
+  delete doc.paths[POST_PATH].post.responses["404"];
+  const service = serviceShape(doc);
+  assert.deepEqual(compareShapes(builderShape(current())!, service), []);
+  assert.deepEqual(uncheckedAspects(builderShape(current())!, service), ["errors", "permission"]);
+
+  const mine = current();
+  mine.errors.push({ status: 422, type: "VALIDATION", when: "Body inválido." });
+  // El servicio de la fixture declara 404 y 422: coincide.
+  assert.deepEqual(compareShapes(builderShape(mine)!, serviceShape(fixture("fastapi"))), []);
+  const no422 = fixture("fastapi");
+  delete no422.paths[POST_PATH].post.responses["422"];
+  assert.deepEqual(compareShapes(builderShape(mine)!, serviceShape(no422)), [
+    { where: "errors.422", kind: "removed", current: "422" },
+  ]);
+});
+
+test("permiso: x-permission / x-permissions del servicio se comparan; sin extensión queda sin verificar", () => {
+  const doc = fixture("fastapi");
+  doc.paths[POST_PATH].post["x-permission"] = "business:invoices:read";
+  const service = serviceShape(doc);
+  assert.equal(service.permission, "business:invoices:read");
+  assert.deepEqual(compareShapes(builderShape(current())!, service), [
+    { where: "permission", kind: "changed", current: "business:invoices:update", service: "business:invoices:read" },
+  ]);
+  assert.deepEqual(uncheckedAspects(builderShape(current())!, service), []);
+
+  const many = fixture("fastapi");
+  many.paths[POST_PATH].post["x-permissions"] = ["business:invoices:update"];
+  assert.deepEqual(compareShapes(builderShape(current())!, serviceShape(many)), []);
+  const both = fixture("fastapi");
+  both.paths[POST_PATH].post["x-permissions"] = ["a", "b"];
+  assert.equal(serviceShape(both).permission, "a, b");
+});
+
+test("forma: lista contra objeto difiere en respuesta y body", () => {
+  const doc = fixture("fastapi");
+  doc.paths[POST_PATH].post.responses["201"].content["application/json"].schema = { type: "array", items: { $ref: "#/components/schemas/PaymentOut" } };
+  const service = serviceShape(doc);
+  assert.equal(service.response.isArray, true);
+  assert.equal(builderShape(current())!.response.isArray, false);
+  assert.deepEqual(compareShapes(builderShape(current())!, service), [
+    { where: "response.shape", kind: "changed", current: "objeto", service: "lista" },
+  ]);
+  // El builder dice lista con un ejemplo arreglo o con `type`.
+  const listed = current();
+  (listed.response as Record<string, unknown>).example = [{ id: "…", amount: 1, status: "pending" }];
+  assert.deepEqual(compareShapes(builderShape(listed)!, service), []);
+  const typed = current();
+  (typed.response as Record<string, unknown>).type = "array";
+  assert.equal(builderShape(typed)!.response.isArray, true);
+
+  const bodyList = current();
+  (bodyList.body as Record<string, unknown>).example = [{ amount: 1, paid_at: "2026-12-01" }];
+  assert.deepEqual(compareShapes(builderShape(bodyList)!, serviceShape(fixture("fastapi"))), [
+    { where: "body.shape", kind: "changed", current: "lista", service: "objeto" },
+  ]);
+});
+
+test("status: se usa el declarado si el servicio lo tiene (201 aunque haya 200); si no, el 2xx menor y difiere", () => {
+  const doc = fixture("fastapi");
+  const responses = doc.paths[POST_PATH].post.responses;
+  responses["200"] = { description: "otra", content: { "application/json": { schema: { type: "object", properties: { otro: { type: "string" } } } } } };
+  const service = serviceShape(doc, "POST", current().path, 201);
+  assert.equal(service.response.status, 201);
+  assert.deepEqual(compareShapes(builderShape(current())!, service), []);
+  assert.equal(serviceShape(doc).response.status, 200);
+  const fallback = serviceShape(doc, "POST", current().path, 202);
+  assert.equal(fallback.response.status, 200);
+  const mine = current();
+  mine.response.status = 202;
+  assert.deepEqual(compareShapes(builderShape(mine)!, fallback)[0], { where: "response.status", kind: "changed", current: "202", service: "200" });
+});
+
+test("requerido: en body y query un `required` ausente del builder vale false; en respuesta no se compara", () => {
+  const doc = fixture("fastapi");
+  const params = doc.paths[POST_PATH].post.parameters;
+  params[1].required = true;
+  doc.components.schemas.PaymentCreate.required.push("tags");
+  const mine = current();
+  mine.query_params = [{ name: "dry_run", type: "boolean" } as { name: string; type: string; required: boolean }];
+  assert.deepEqual(compareShapes(builderShape(mine)!, serviceShape(doc)), [
+    { where: "query_params.dry_run", kind: "changed", current: "boolean, opcional", service: "boolean, requerido" },
+    { where: "body.tags", kind: "changed", current: "string[], opcional", service: "array<string>, requerido" },
+  ]);
+  const response = current();
+  response.response.fields = response.response.fields.map((field) => ({ ...field, required: false }));
+  assert.deepEqual(compareShapes(builderShape(response)!, serviceShape(fixture("fastapi"))), []);
+});
+
+test("uniones: int|str contra int difiere; la misma unión en otro orden coincide; nunca `any`", () => {
+  const doc = fixture("fastapi");
+  doc.components.schemas.PaymentOut.properties.amount = { anyOf: [{ type: "integer" }, { type: "string" }, { type: "null" }] };
+  const service = serviceShape(doc);
+  assert.equal(service.response.fields.find((field) => field.name === "amount")?.type, "integer|string");
+  assert.deepEqual(compareShapes(builderShape(current())!, service), [
+    { where: "response.amount", kind: "changed", current: "number", service: "integer|string" },
+  ]);
+  const mine = current();
+  mine.response.fields[1] = { name: "amount", type: "str|int" };
+  assert.deepEqual(compareShapes(builderShape(mine)!, service), []);
+});
+
+test("openApiCheck: path param del builder que no está en su propio path → unresolvable", async () => {
+  const today = current();
+  today.path_params = [{ name: "business_id", type: "uuid" }, { name: "invoice", type: "uuid" }];
+  const result = await openApiCheck(query, routeDeps({
+    serviceUrl: "http://127.0.0.1:8000",
+    endpoint: { id: "create_payment", spec: today, current: today },
+  }));
+  assert.deepEqual(result, { status: 200, body: { state: "unverified", why: "unresolvable" } });
+});
+
+test("router: un error inesperado → 500 con código fijo, sin el mensaje", async () => {
+  const app = express();
+  app.use(createContractRouter({
+    readSettings: () => ({ backendBuilderDir: "/bb", apiRepos: [{ repo: "ant-liebre-api", serviceUrl: "http://127.0.0.1:8000" }] }),
+    builderStatus: () => ({ state: "stopped", dir: "/bb", hint: "h" }),
+    cycleDirForSession: (session) => `/tmp/no-existe-${session}`,
+    readCycleRepo: () => "ant-liebre-api",
+    builder: async () => { throw new Error("secreto /Users/x/data"); },
+  }));
+  const server = app.listen(0, "127.0.0.1");
+  try {
+    await new Promise<void>((resolve) => server.once("listening", () => resolve()));
+    const { port } = server.address() as { port: number };
+    const reply = await fetch(`http://127.0.0.1:${port}/openapi-check?session=s1&module=pagos&endpoint=create_payment`);
+    assert.equal(reply.status, 500);
+    assert.deepEqual(await reply.json(), { error: "OPENAPI_CHECK_FAILED" });
+  } finally {
+    server.close();
+  }
 });

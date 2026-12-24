@@ -316,9 +316,11 @@ test("checkOpenApi: query codificada y null cuando la ruta falla", async () => {
     const calls: string[] = [];
     globalThis.fetch = async (input: string | URL | Request) => {
       calls.push(String(input));
-      return new Response(JSON.stringify({ state: "unverified", why: "no-url" }));
+      return new Response(JSON.stringify({ state: "match", unchecked: ["errors"] }));
     };
-    assert.deepEqual(await api.checkOpenApi("mi sesión", "lie_321", "create&x"), { state: "unverified", why: "no-url" });
+    const check = await api.checkOpenApi("mi sesión", "lie_321", "create&x");
+    assert.deepEqual(check, { state: "match", unchecked: ["errors"] });
+    if (check?.state === "match") assert.deepEqual(check.unchecked, ["errors"]);
     assert.equal(calls[0], "/api/backend-builder/openapi-check?session=mi+sesi%C3%B3n&module=lie_321&endpoint=create%26x");
     globalThis.fetch = async () => new Response(JSON.stringify({ error: "NO_CURRENT" }), { status: 409 });
     assert.equal(await api.checkOpenApi("s", "m", "e"), null);

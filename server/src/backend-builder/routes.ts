@@ -3,7 +3,17 @@ import type { BackendBuilderSettings } from "../settings.js";
 import { isSafeSessionName } from "../session-name.js";
 import { cycleDirForSession as defaultCycleDir, readCycleRepo as defaultReadCycleRepo } from "../stages.js";
 import { readContractState, type ContractState } from "./contract-state.js";
-import { builderShape, compareShapes, createOpenApiFetcher, localOpenApiUrl, operationContract, type OpenApiCheck, type OpenApiFetchResult } from "./openapi.js";
+import {
+  builderShape,
+  compareShapes,
+  createOpenApiFetcher,
+  localOpenApiUrl,
+  operationContract,
+  uncheckedAspects,
+  undeclaredPathParams,
+  type OpenApiCheck,
+  type OpenApiFetchResult,
+} from "./openapi.js";
 import { builderJson } from "./proxy.js";
 import type { BuilderStatus } from "./supervisor.js";
 
@@ -95,13 +105,15 @@ export async function openApiCheck(query: Record<string, unknown>, deps: OpenApi
   if (!record) return { status: 404, body: { error: "ENDPOINT_NOT_FOUND" } };
   const current = builderShape(record.current);
   if (!current) return { status: 409, body: { error: "NO_CURRENT" } };
+  if (undeclaredPathParams(record.current).length) return unverified("unresolvable");
 
   const fetched = await (deps.fetchOpenApi ?? createOpenApiFetcher())(serviceUrl);
   if (!fetched.ok) return unverified(fetched.why);
-  const service = operationContract(fetched.doc, current.method, current.path);
+  const service = operationContract(fetched.doc, current.method, current.path, current.response.status);
   if ("error" in service) return unverified(service.error);
   const diffs = compareShapes(current, service);
-  return { status: 200, body: diffs.length ? { state: "differs", diffs, service } : { state: "match" } };
+  const unchecked = uncheckedAspects(current, service);
+  return { status: 200, body: diffs.length ? { state: "differs", diffs, service, unchecked } : { state: "match", unchecked } };
 }
 
 /** Rutas JSON del builder que no son proxy; se montan en `/api/backend-builder` tras `express.json()`. */
@@ -116,7 +128,7 @@ export function createContractRouter(deps: SessionContractDeps & Pick<OpenApiChe
   router.get("/openapi-check", (req, res) => {
     openApiCheck(req.query as Record<string, unknown>, openApiDeps).then(
       (result) => res.status(result.status).json(result.body),
-      (error: unknown) => res.status(500).json({ error: (error as Error)?.message ?? "OPENAPI_CHECK_FAILED" }),
+      () => res.status(500).json({ error: "OPENAPI_CHECK_FAILED" }),
     );
   });
   return router;
