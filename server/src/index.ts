@@ -52,7 +52,9 @@ import { readPromptConfig, resetPromptTemplate, savePromptTemplate } from "./pro
 import { listRepos, readRepoConfig, resolveCwd, saveRepoConfig } from "./repos.js";
 import { getRepoGate, readRepoConfigFull, saveRepoOverrides } from "./repo-config.js";
 import { readBackendBuilderSettings, readEngine, readGateSettings, readMainHealthSettings, saveAllowedRoots, saveBackendBuilderSettings, saveEngine, type BackendBuilderSettings } from "./settings.js";
-import { createBuilderProbe, createBuilderSupervisor, type BuilderStatus, type BuilderSupervisor } from "./backend-builder/supervisor.js";
+import { createBuilderProbe, createBuilderSupervisor, readBuilderPort, type BuilderStatus, type BuilderSupervisor } from "./backend-builder/supervisor.js";
+import { createBuilderProxy } from "./backend-builder/proxy.js";
+import { createContractRouter } from "./backend-builder/routes.js";
 import { engineInvocation, type EngineChoice } from "./engine-config.js";
 import { trustedRoots } from "./repo-roots.js";
 import { ensureCapabilityToken, readCapabilityToken, requireCapability } from "./capability.js";
@@ -425,6 +427,18 @@ app.use("/api", requireCapability);
 // El endpoint MCP también muta el journal; comparte exactamente la misma capability que /api.
 app.use("/mcp", requireLocalOrigin);
 app.use("/mcp", requireCapability);
+// Estado del builder: el del supervisor si corre; si no, «stopped» con la pista de arranque manual.
+const builderStatus = (): BuilderStatus => {
+  const supervisor = app.locals.builderSupervisor as BuilderSupervisor | undefined;
+  const dir = backendBuilderApi.read().backendBuilderDir;
+  return supervisor?.status() ?? { state: "stopped", dir, hint: `Arráncalo a mano: cd ${dir} && python3 server.py` };
+};
+// Proxy crudo al backend builder (lista blanca en proxy.ts): tras los guards y ANTES de
+// express.json(), para que los cuerpos (imágenes de hasta 12 MB) pasen sin parsear.
+app.use("/api/backend-builder/b", createBuilderProxy({
+  port: () => readBuilderPort(backendBuilderApi.read().backendBuilderDir),
+  hint: () => builderStatus().hint,
+}));
 app.use(express.json());
 const mcpSessions = options.mcpSessions ?? createSessionPort({
   listRepos,
@@ -700,11 +714,9 @@ app.put("/api/backend-builder/settings", (req, res) => {
   }
 });
 app.get("/api/backend-builder/status", (_req, res) => {
-  const supervisor = app.locals.builderSupervisor as BuilderSupervisor | undefined;
-  const dir = backendBuilderApi.read().backendBuilderDir;
-  const status: BuilderStatus = supervisor?.status() ?? { state: "stopped", dir, hint: `Arráncalo a mano: cd ${dir} && python3 server.py` };
-  res.json(status);
+  res.json(builderStatus());
 });
+app.use("/api/backend-builder", createContractRouter({ readSettings: backendBuilderApi.read, builderStatus }));
 
 // Read / edit a repo's workflow override + vars + startCommand (data/repo-config.json)
 app.get("/api/repo-config/:repo", (req, res) => {

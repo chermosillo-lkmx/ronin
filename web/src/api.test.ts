@@ -261,3 +261,51 @@ test("api.ts: el doc comment de downloadRunReport va pegado a su función, no ap
   assert.match(source, /\*\/\nexport const REPORT_URL_REVOKE_MS = \d+;\n\n\/\*\* Descarga el reporte HTML de una ejecución[^\n]*\*\/\nexport async function downloadRunReport/);
   assert.doesNotMatch(source, /\*\/\n\/\*\*/, "sin doc comments apilados");
 });
+
+test("contrato de sesión y wrappers del builder usan /api/backend-builder", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls: { url: string; init?: RequestInit }[] = [];
+  try {
+    globalThis.fetch = async (input, init) => {
+      calls.push({ url: String(input), init });
+      return new Response(JSON.stringify({ kind: "none", prDone: false, isApiRepo: false, builder: { state: "stopped", dir: "/bb", hint: "h" } }));
+    };
+    const contract = await api.getSessionContract("mi sesión/1");
+    assert.equal(contract?.kind, "none");
+    assert.equal(calls[0].url, "/api/backend-builder/sessions/mi%20sesi%C3%B3n%2F1/contract");
+
+    await api.builderGet("api/modules/m");
+    assert.equal(calls[1].url, "/api/backend-builder/b/api/modules/m");
+    assert.equal(calls[1].init?.method ?? "GET", "GET");
+
+    await api.builderPost("api/modules/m/endpoints/e/edit", { spec: {}, revision: 3, note: "n", approve: true });
+    assert.equal(calls[2].url, "/api/backend-builder/b/api/modules/m/endpoints/e/edit");
+    assert.equal(calls[2].init?.method, "POST");
+    assert.deepEqual(calls[2].init?.headers, { "Content-Type": "application/json" });
+    const sent = JSON.parse(String(calls[2].init?.body));
+    assert.equal(sent.approve, true);
+    assert.equal(sent.revision, 3);
+
+    assert.equal(api.builderImageUrl("foto 1.png"), "/api/backend-builder/b/images/foto%201.png");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("wrappers del builder: error HTTP lanza BuilderRequestError con status y mensaje; contrato fallido → null", async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async () => new Response(JSON.stringify({ error: "revisión vieja" }), { status: 400 });
+    await assert.rejects(api.builderPost("api/modules/m/comment", { text: "x" }), (error: unknown) => {
+      assert.ok(error instanceof api.BuilderRequestError);
+      assert.equal(error.status, 400);
+      assert.equal(error.message, "revisión vieja");
+      return true;
+    });
+    globalThis.fetch = async () => new Response("no", { status: 502 });
+    await assert.rejects(api.builderGet("api/modules"), (error: unknown) => error instanceof api.BuilderRequestError && error.status === 502);
+    assert.equal(await api.getSessionContract("s"), null);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

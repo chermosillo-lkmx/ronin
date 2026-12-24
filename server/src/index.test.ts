@@ -2514,3 +2514,65 @@ test("POST /api/sessions fija channel ui e ignora el channel del body", async ()
   assert.equal(response.status, 201);
   assert.equal(received[0]!.channel, "ui");
 });
+
+test("proxy del builder montado en /api/backend-builder/b: POST sin capability → 401 (guard heredado); con capability llega el cuerpo crudo", async () => {
+  const token = ensureCapabilityToken();
+  const seen: { method?: string; url?: string; type?: string; capability?: string; body: string }[] = [];
+  const builder = createServer((req, res) => {
+    let body = "";
+    req.on("data", (chunk) => { body += chunk; });
+    req.on("end", () => {
+      seen.push({ method: req.method, url: req.url, type: req.headers["content-type"], capability: req.headers["x-ronin-capability"] as string | undefined, body });
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ ok: true }));
+    });
+  });
+  await new Promise<void>((resolve) => builder.listen(0, "127.0.0.1", resolve));
+  const dir = mkdtempSync(join(tmpdir(), "bb-proxy-"));
+  writeFileSync(join(dir, "config.json"), JSON.stringify({ port: (builder.address() as AddressInfo).port }));
+  const app = createApp({ backendBuilder: { read: () => ({ backendBuilderDir: dir, apiRepos: [] }), save: () => { throw new Error("no"); } } });
+  const server = createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const port = (server.address() as AddressInfo).port;
+  const send = (method: string, path: string, headers: Record<string, string>, body?: string) => new Promise<{ status: number; body: string }>((resolve, reject) => {
+    const req = request({ host: "127.0.0.1", port, method, path, headers }, (res) => {
+      let text = "";
+      res.on("data", (chunk) => { text += chunk; });
+      res.on("end", () => resolve({ status: res.statusCode ?? 0, body: text }));
+    });
+    req.on("error", reject);
+    if (body) req.write(body);
+    req.end();
+  });
+  try {
+    const payload = JSON.stringify({ text: "hola" });
+    const denied = await send("POST", "/api/backend-builder/b/api/modules/m/comment", { "content-type": "application/json", "content-length": String(Buffer.byteLength(payload)) }, payload);
+    assert.equal(denied.status, 401);
+    assert.equal(JSON.parse(denied.body).code, "CAPABILITY_REQUIRED");
+    assert.equal(seen.length, 0);
+    const ok = await send("POST", "/api/backend-builder/b/api/modules/m/comment", { "content-type": "application/json", "content-length": String(Buffer.byteLength(payload)), "x-ronin-capability": token }, payload);
+    assert.equal(ok.status, 200);
+    assert.deepEqual(seen, [{ method: "POST", url: "/api/modules/m/comment", type: "application/json", capability: undefined, body: payload }]);
+    const get = await send("GET", "/api/backend-builder/b/api/modules", {});
+    assert.equal(get.status, 200);
+    const blocked = await send("GET", "/api/backend-builder/b/api/modules/m/suggestions", {});
+    assert.deepEqual({ status: blocked.status, body: JSON.parse(blocked.body) }, { status: 404, body: { error: "BUILDER_ROUTE_NOT_ALLOWED" } });
+    assert.equal(seen.length, 2);
+    // Las rutas JSON del builder siguen en la app con express.json().
+    assert.equal((await send("GET", "/api/backend-builder/settings", {})).status, 200);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await new Promise<void>((resolve) => builder.close(() => resolve()));
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("GET /api/backend-builder/sessions/:name/contract: nombre inválido → 400; desconocida → none", async () => {
+  const app = createApp({ backendBuilder: { read: () => ({ backendBuilderDir: "/bb", apiRepos: [] }), save: () => { throw new Error("no"); } } });
+  assert.deepEqual(await invokeGet(app, "/api/backend-builder/sessions/..%2Fetc/contract"), { status: 400, body: { error: "INVALID_SESSION" } });
+  const unknown = await invokeGet(app, "/api/backend-builder/sessions/ronin-test-contract-none-zz9/contract");
+  assert.equal(unknown.status, 200);
+  assert.equal((unknown.body as any).kind, "none");
+  assert.equal((unknown.body as any).isApiRepo, false);
+  assert.equal((unknown.body as any).builder.state, "stopped");
+});

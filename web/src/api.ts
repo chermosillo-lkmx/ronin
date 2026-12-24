@@ -1,7 +1,7 @@
 import type { PerfBucket, PerfReport } from "./components/perf/model";
 import type { GatesSnapshot, RunSummary, TelegramRepoRow, TelegramStatus } from "./types";
 import type { SkillDistillState, SkillLearningView, SkillProposalAction, SkillProposalDetail, SkillProposalSummary, SkillResolution } from "./types";
-import type { BackendBuilderSettings, BuilderStatus, DistillState, EngineChoice, KnowledgeBaseGeneration, KnowledgeBaseInfo, MemoryAction, MemoryKind, RepoMemoryView, TestCasesFile, TestMatrixRow, TestRepoConfig, TestRun, TestSelection, TestStartResult, TestSuite, PreflightCheck, PromptTemplate, RepoOverrideConfig, ReportMeta, ReposConfig, SessionCleanupReport, SessionPresentation, SkillDocument, SkillRef, SkillSummary, TmuxInventoryResult, TmuxSessionInfo, ProposalStatus, TrustedRoots, WorkflowAnalysis, WorkflowCatalog, WorkflowCatalogItem, WorkflowConfig, WorkflowProposal } from "./types";
+import type { BackendBuilderSettings, BuilderStatus, SessionContract, DistillState, EngineChoice, KnowledgeBaseGeneration, KnowledgeBaseInfo, MemoryAction, MemoryKind, RepoMemoryView, TestCasesFile, TestMatrixRow, TestRepoConfig, TestRun, TestSelection, TestStartResult, TestSuite, PreflightCheck, PromptTemplate, RepoOverrideConfig, ReportMeta, ReposConfig, SessionCleanupReport, SessionPresentation, SkillDocument, SkillRef, SkillSummary, TmuxInventoryResult, TmuxSessionInfo, ProposalStatus, TrustedRoots, WorkflowAnalysis, WorkflowCatalog, WorkflowCatalogItem, WorkflowConfig, WorkflowProposal } from "./types";
 
 /** Carries the server's {path, code} (T11/T13) so a save failure can be shown per-field, or as
  *  a clear "someone is mid-flight on this stage" message (STAGE_IN_FLIGHT, T13), not just text. */
@@ -379,6 +379,42 @@ export async function saveBackendBuilderSettings(settings: BackendBuilderSetting
 export async function getBuilderStatus(): Promise<BuilderStatus | null> {
   const r = await fetch("/api/backend-builder/status");
   return r.ok ? r.json() : null;
+}
+
+export async function getSessionContract(session: string): Promise<SessionContract | null> {
+  const r = await fetch(`/api/backend-builder/sessions/${encodeURIComponent(session)}/contract`).catch(() => null);
+  return r?.ok ? r.json() : null;
+}
+
+/** Error del proxy del builder: conserva el status (400 de revisión vieja, 404 de lista blanca, 502 caído). */
+export class BuilderRequestError extends Error {
+  constructor(message: string, readonly status: number, readonly hint?: string) { super(message); }
+}
+
+const builderPath = (path: string): string => `/api/backend-builder/b/${path.replace(/^\/+/, "")}`;
+
+async function builderResult<T>(response: Response): Promise<T> {
+  if (!response.ok) {
+    const e = await response.json().catch(() => ({})) as { error?: string; hint?: string };
+    throw new BuilderRequestError(e.error || `el builder respondió ${response.status}`, response.status, e.hint);
+  }
+  return response.json() as Promise<T>;
+}
+
+/** GET a una ruta del builder (relativa a su raíz, p. ej. `api/modules/<id>`), vía el proxy de Ronin. */
+export async function builderGet<T>(path: string): Promise<T> {
+  return builderResult<T>(await fetch(builderPath(path)));
+}
+
+/** POST JSON a una ruta del builder; la capability la inyectan el proxy de dev y Electron. */
+export async function builderPost<T>(path: string, body: unknown): Promise<T> {
+  return builderResult<T>(await fetch(builderPath(path), {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  }));
+}
+
+export function builderImageUrl(name: string): string {
+  return `/api/backend-builder/b/images/${encodeURIComponent(name)}`;
 }
 
 // ---- Telegram: los textos de error del server son fijos y en español; se muestran tal cual ----

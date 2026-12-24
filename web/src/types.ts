@@ -128,6 +128,22 @@ export interface BuilderStatus {
   hint: string;
 }
 
+/** Rechazo del operador a un skip de «Definir API». */
+export interface SkipRejection { reason: string; by: string; at: number }
+/** Lo que la sesión declaró en «Definir API» (`api-design.json`); `prDone`: la etapa `pr` ya terminó. */
+export type ContractState = (
+  | { kind: "none" }
+  | { kind: "module"; module: string }
+  | { kind: "skip"; reason: string; rejected?: SkipRejection }
+) & { prDone: boolean };
+/** `GET /api/backend-builder/sessions/:name/contract`. */
+export type SessionContract = ContractState & {
+  repo?: string;
+  isApiRepo: boolean;
+  builder: BuilderStatus;
+  serviceUrl?: string;
+};
+
 export interface KnowledgeBaseInfo {
   exists: boolean;
   /** Ruta relativa elegida o detectada; vacía cuando no hay KB. */
