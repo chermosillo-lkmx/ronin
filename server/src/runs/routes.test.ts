@@ -1,0 +1,79 @@
+import assert from "node:assert/strict";
+import type { AddressInfo } from "node:net";
+import test from "node:test";
+import express from "express";
+import { PW_STAGES, PW_WORKFLOW_ID, REAL_EVENTS, SYN_OVERRIDE } from "./fixtures.js";
+import type { Delivery } from "./model.js";
+import { createRunsRouter } from "./routes.js";
+
+async function withServer(
+  run: (request: (path: string) => Promise<Response>, legacyCalls: string[]) => Promise<void>,
+  legacy: Delivery | null = null,
+): Promise<void> {
+  const legacyCalls: string[] = [];
+  const app = express();
+  app.use("/api/runs", createRunsRouter({
+    readEvents: () => [...REAL_EVENTS, ...SYN_OVERRIDE],
+    currentStages: (id) => (id === PW_WORKFLOW_ID ? PW_STAGES : null),
+    legacyDelivery: (session) => { legacyCalls.push(session); return legacy; },
+    now: () => Date.UTC(2026, 11, 16, 12),
+  }));
+  const server = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
+    const listening = app.listen(0, "127.0.0.1", () => resolve(listening));
+  });
+  try {
+    const { port } = server.address() as AddressInfo;
+    await run((path) => fetch(`http://127.0.0.1:${port}/api/runs${path}`), legacyCalls);
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+}
+
+test("GET /api/runs lista las corridas del workflow, la más reciente primero", async () => {
+  await withServer(async (request) => {
+    const response = await request(`?workflowId=${PW_WORKFLOW_ID}`);
+    assert.equal(response.status, 200);
+    const body = await response.json() as { items: { session: string; outcome: string; blockedLabel?: string }[] };
+    assert.equal(body.items.length, 3);
+    assert.equal(body.items[0].session, "cowork-pw-sec-g01-g02");
+    assert.equal(body.items[0].outcome, "blocked");
+    assert.equal(body.items[0].blockedLabel, "Gate de seguridad");
+  });
+});
+
+test("GET /api/runs sin workflowId responde 400", async () => {
+  await withServer(async (request) => {
+    assert.equal((await request("")).status, 400);
+    assert.equal((await request("?workflowId=")).status, 400);
+  });
+});
+
+test("GET /api/runs/:session/report valida la sesión y responde 404 si no existe", async () => {
+  await withServer(async (request) => {
+    assert.equal((await request("/..%2Fetc/report")).status, 400);
+    assert.equal((await request("/cowork-no-existe/report")).status, 404);
+  });
+});
+
+test("GET /api/runs/:session/report descarga el HTML como adjunto", async () => {
+  await withServer(async (request, legacyCalls) => {
+    const response = await request("/cowork-pw-sec-g01-g02/report");
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get("content-type") ?? "", /^text\/html/);
+    assert.ok((response.headers.get("content-disposition") ?? "").includes('attachment; filename="reporte-cowork-pw-sec-g01-g02-'));
+    assert.match(response.headers.get("content-disposition") ?? "", /reporte-cowork-pw-sec-g01-g02-\d{4}-\d{2}-\d{2}\.html"$/);
+    const html = await response.text();
+    assert.match(html, /^<!DOCTYPE html>/i);
+    // Sin evento `delivery`: se consulta la entrega heredada.
+    assert.deepEqual(legacyCalls, ["cowork-pw-sec-g01-g02"]);
+  });
+});
+
+test("GET /api/runs/:session/report no consulta la entrega heredada si hay evento delivery", async () => {
+  await withServer(async (request, legacyCalls) => {
+    const response = await request("/syn-override/report");
+    assert.equal(response.status, 200);
+    assert.ok((await response.text()).includes("pull/200"));
+    assert.deepEqual(legacyCalls, []);
+  });
+});

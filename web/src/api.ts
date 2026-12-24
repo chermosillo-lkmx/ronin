@@ -1,5 +1,5 @@
 import type { PerfBucket, PerfReport } from "./components/perf/model";
-import type { GatesSnapshot, TelegramRepoRow, TelegramStatus } from "./types";
+import type { GatesSnapshot, RunSummary, TelegramRepoRow, TelegramStatus } from "./types";
 import type { SkillDistillState, SkillLearningView, SkillProposalAction, SkillProposalDetail, SkillProposalSummary, SkillResolution } from "./types";
 import type { DistillState, EngineChoice, KnowledgeBaseGeneration, KnowledgeBaseInfo, MemoryAction, MemoryKind, RepoMemoryView, TestCasesFile, TestMatrixRow, TestRepoConfig, TestRun, TestSelection, TestStartResult, TestSuite, PreflightCheck, PromptTemplate, RepoOverrideConfig, ReportMeta, ReposConfig, SessionCleanupReport, SessionPresentation, SkillDocument, SkillRef, SkillSummary, TmuxInventoryResult, TmuxSessionInfo, ProposalStatus, TrustedRoots, WorkflowAnalysis, WorkflowCatalog, WorkflowCatalogItem, WorkflowConfig, WorkflowProposal } from "./types";
 
@@ -772,6 +772,40 @@ export async function getPerf(bucket: PerfBucket): Promise<PerfReport | null> {
     return r.ok ? r.json() : null;
   } catch {
     return null;
+  }
+}
+
+/** Ejecuciones registradas de un workflow (últimos 6 meses), la más reciente primero. */
+export async function getRuns(workflowId: string): Promise<RunSummary[]> {
+  const body = await gatesResult<{ items?: RunSummary[] }>(fetch(`/api/runs?workflowId=${encodeURIComponent(workflowId)}`), "no se pudieron leer las ejecuciones");
+  return Array.isArray(body.items) ? body.items : [];
+}
+
+/** Nombre del archivo en `Content-Disposition` (`filename="…"`), o null. */
+export function attachmentFilename(header: string | null): string | null {
+  const match = header?.match(/filename="([^"]+)"/);
+  return match ? match[1] : null;
+}
+
+/** Descarga el reporte HTML de una ejecución: fetch → Blob → `<a download>` (Electron muestra su diálogo de guardar). */
+export async function downloadRunReport(session: string): Promise<void> {
+  const response = await fetch(`/api/runs/${encodeURIComponent(session)}/report`);
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    throw new Error(error.error || "no se pudo exportar el reporte");
+  }
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = attachmentFilename(response.headers.get("content-disposition")) ?? `reporte-${session}.html`;
+  link.hidden = true;
+  document.body.appendChild(link);
+  try {
+    link.click();
+  } finally {
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
   }
 }
 

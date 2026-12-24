@@ -572,3 +572,20 @@ export interface TelegramStatus {
   lastError?: string;
   connected: boolean;
 }
+
+/** Espejo de `server/src/runs/model.ts`: veredicto de una ejecución de workflow. */
+export type RunOutcome = "delivered" | "delivered-intervention" | "blocked" | "done-no-pr" | "running" | "closed-unfinished";
+/** Espejo de `RunSummary` del servidor (`GET /api/runs?workflowId=…`). */
+export interface RunSummary {
+  session: string;
+  repo: string;
+  workflowId?: string;
+  workflowName?: string;
+  ticket?: string;
+  startedAt: number;
+  endedAt?: number;
+  closed: boolean;
+  outcome: RunOutcome;
+  blockedAt?: string;
+  blockedLabel?: string;
+}

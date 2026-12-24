@@ -7,7 +7,9 @@ import type { AddressInfo } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { LEARNED_SKILLS, MEMORY, PERF, PORT, REPORT_SCHEDULE, VERIFY_GATE } from "./config.js";
-import { getPerfRecorder, perfReport, startPerfRecorder } from "./perf/service.js";
+import { getJournal, getPerfRecorder, perfReport, stageSnapshotOf, startPerfRecorder } from "./perf/service.js";
+import { legacyDelivery } from "./runs/delivery.js";
+import { createRunsRouter } from "./runs/routes.js";
 import { adoptSession, releaseAdoption } from "./engine.js";
 import { AdoptCommitError, AdoptValidationError, type AdoptErrorCode } from "./adopt.js";
 import {
@@ -45,7 +47,7 @@ import { createGatesRouter } from "./gate-routes.js";
 import type { GatePanel } from "./gate-panel.js";
 import { startTtyd } from "./ttyd.js";
 import { getWorkflow, saveWorkflow, validateStages, WorkflowValidationError, type WorkflowConfig } from "./workflow.js";
-import { createWorkflowCatalogItem, deleteWorkflowCatalogItem, importWorkflowCatalogItem, loadWorkflowCatalog, updateWorkflowCatalogItem } from "./workflow-catalog.js";
+import { createWorkflowCatalogItem, deleteWorkflowCatalogItem, findWorkflowCatalogItem, importWorkflowCatalogItem, loadWorkflowCatalog, updateWorkflowCatalogItem } from "./workflow-catalog.js";
 import { readPromptConfig, resetPromptTemplate, savePromptTemplate } from "./prompts.js";
 import { listRepos, readRepoConfig, resolveCwd, saveRepoConfig } from "./repos.js";
 import { getRepoGate, readRepoConfigFull, saveRepoOverrides } from "./repo-config.js";
@@ -469,6 +471,17 @@ app.locals.mainHealthWatcher = mainHealth.watcher;
 app.use("/api/main-health", mainHealth.router);
 app.locals.gatePanel = null;
 app.use("/api/gates", createGatesRouter({ panel: () => app.locals.gatePanel as GatePanel | null }));
+// Ejecuciones de un workflow y su reporte HTML: solo GET (pasan la puerta de capability como /api/perf).
+const RUNS_WINDOW_MS = 183 * 24 * 60 * 60 * 1000;
+app.use("/api/runs", createRunsRouter({
+  readEvents: () => getJournal().read(Date.now() - RUNS_WINDOW_MS),
+  currentStages: (id) => {
+    const item = findWorkflowCatalogItem(id, catalogDirectory);
+    return item ? stageSnapshotOf(item.config.stages) : null;
+  },
+  legacyDelivery: (session) => legacyDelivery(session),
+  now: () => Date.now(),
+}));
 const mcpMemory = options.mcpMemory ?? createMemoryPort(memoryApi.store());
 const mcpSkills = options.mcpSkills ?? createSkillPort(skillsApi.store());
 app.post("/mcp", async (req, res) => {
