@@ -452,3 +452,36 @@ test("non-API repo launch freezes the catalog config as is", async () => {
   );
   assert.equal(frozen[0], catalog.config);
 });
+
+test("a throwing settings reader still launches with the catalog config", async () => {
+  const frozen: unknown[] = [];
+  const base = launchDeps();
+  const catalog = base.findWorkflowCatalogItem("wf-test")!;
+  catalog.config.stages[1].role = "impl";
+  await launchManagedSession(
+    { repo: "monorepo", workflowId: "wf-test", name: "cowork-boom" },
+    {
+      ...base,
+      readBackendBuilderSettings: () => { throw new Error("settings ilegibles"); },
+      writeFlow: (_cycle, config) => { frozen.push(config); },
+    },
+  );
+  assert.equal(frozen[0], catalog.config);
+});
+
+test("{cycle} in the inserted stage instruction renders as the real cycle path", async () => {
+  const prompts: string[] = [];
+  const base = launchDeps();
+  const catalog = base.findWorkflowCatalogItem("wf-test")!;
+  catalog.config.stages[1].role = "impl";
+  await launchManagedSession(
+    { repo: "monorepo", workflowId: "wf-test", name: "cowork-cyc", request: "x", inputs: { ticket: "T-1" } },
+    {
+      ...base,
+      readBackendBuilderSettings: () => ({ backendBuilderDir: "/b/tools/backend-builder", apiRepos: [{ repo: "monorepo" }] }),
+      deliverPrompt: async (_n, text) => { prompts.push(text); },
+    },
+  );
+  assert.match(prompts[0], /escribe `\/cycles\/cowork-cyc\/api-design\.json` con/);
+  assert.doesNotMatch(prompts[0], /\{cycle\}/);
+});

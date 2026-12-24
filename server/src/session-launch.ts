@@ -242,8 +242,13 @@ export async function launchManagedSession(input: ManagedSessionLaunchInput, inj
     tmuxCreated = true;
     deps.ensureCycleDir(cycle);
     cycleCreated = true;
-    const backend = deps.readBackendBuilderSettings();
-    const config = withApiDesignStage(workflow.config, input.repo, backend.apiRepos, backend.backendBuilderDir);
+    let config = workflow.config;
+    try {
+      const backend = deps.readBackendBuilderSettings();
+      config = withApiDesignStage(workflow.config, input.repo, backend.apiRepos, backend.backendBuilderDir);
+    } catch (error) {
+      deps.logError?.(error); // sin ajustes legibles no se inserta «Definir API»; el lanzamiento sigue
+    }
     deps.writeFlow(cycle, config);
     const request = input.request?.trim();
     const deliverPrompt = request || config.inputs?.length ? deps.deliverPrompt : undefined;
