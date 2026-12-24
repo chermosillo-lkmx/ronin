@@ -53,3 +53,31 @@ test("poll does not reset an open draft", () => {
   assert.match(second, /falta paginar/);
   assert.deepEqual(store.get("s1:lie_321:fills_search"), { comment: "falta paginar" });
 });
+
+test("drafts survive session switch", async () => {
+  const { openEndpointEdit } = await import("./contract-editing.js");
+  const store = createDraftStore();
+  const key = draftKey("s1", "lie_321", "fills_search");
+  openEndpointEdit(store, key, moduleFixture().endpoints[0]!);
+  const draft = store.get(key).edit!;
+  store.update(key, { comment: "a medias", edit: { ...draft, note: "Nota de César", form: { ...draft.form, permission: "fills:write" } } });
+
+  const section = (name: string) => renderToString(createElement(ApiContractSection, {
+    session: { name },
+    initial: { session: name, contract: contractFixture(), module: moduleFixture(), error: null },
+    drafts: store,
+  }));
+  const first = section("s1");
+  assert.match(first, /fills:write/);
+  assert.match(first, /Nota de César/);
+  // Otra sesión: no ve el borrador de s1.
+  const other = section("s2");
+  assert.doesNotMatch(other, /fills:write/);
+  assert.doesNotMatch(other, /Nota de César/);
+  // De vuelta en s1 (el inspector se volvió a montar): el borrador sigue.
+  const back = section("s1");
+  assert.match(back, /fills:write/);
+  assert.match(back, /Nota de César/);
+  assert.match(back, /a medias/);
+  assert.equal(store.get(key).edit!.form.permission, "fills:write");
+});

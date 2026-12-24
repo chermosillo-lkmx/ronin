@@ -1,10 +1,11 @@
 import { useState } from "react";
-import { rejectSkip } from "../../api";
+import { builderActions, rejectSkip, type BuilderActions } from "../../api";
 import { SkipRejectDialog } from "../../screens/GatesScreen";
 import type { BuilderModule, OpenApiCheck, SessionContract, SessionFlow } from "../../types";
 import { contractDrafts, type DraftStore } from "./contract-drafts";
 import { ALREADY_REJECTED_MESSAGE, AFTER_PR_MESSAGE, apiStageStatus, commentAuthor, domId, hasApiDesignStage, pendingForCesar } from "./contract-model";
 import { contractPending, pendingBadgeText } from "./contract-pending";
+import { ModuleActions } from "./ContractActions";
 import { EndpointView } from "./EndpointView";
 import { ModuleOverview } from "./ModuleOverview";
 import { TableView } from "./TableView";
@@ -21,14 +22,17 @@ export interface ContractSectionProps {
   initialCheck?: OpenApiCheck | null;
   /** Tienda de borradores; por defecto la de la app (sobrevive al poll y a cambiar de sesión). */
   drafts?: DraftStore;
+  /** Acciones contra el builder (los tests inyectan unas falsas). */
+  actions?: BuilderActions;
 }
 
 /**
  * Sección «Contrato API» del inspector de la sesión: lo que la sesión declaró en «Definir API»
  * (nada, skip o módulo) y, con módulo, su contenido leído del builder cada 3 s mientras se ve.
- * Sólo lectura en este paso; los borradores (Task 9) viven en `drafts`, fuera de los datos del poll.
+ * César arma el contrato aquí (editar, comentar, aprobar, pedir, dar de alta); lo que escribe vive
+ * en `drafts`, fuera de los datos del poll, con llave `session:module:item`.
  */
-export function ApiContractSection({ session, initial, initialSelected, initialCheck, drafts = contractDrafts }: ContractSectionProps) {
+export function ApiContractSection({ session, initial, initialSelected, initialCheck, drafts = contractDrafts, actions = builderActions }: ContractSectionProps) {
   const visible = useDocumentVisible();
   const { snapshot, refresh } = useContractPolling(session.name, {
     intervalMs: 3000,
@@ -36,7 +40,6 @@ export function ApiContractSection({ session, initial, initialSelected, initialC
     initial,
     onSnapshot: (next) => { if (!next.error) contractPending.set(next.session, pendingForCesar(next.module)); },
   });
-  void drafts; // Task 9: comentarios y ediciones leen/escriben aquí, con llave `session:module:item`.
 
   const contract = snapshot?.contract ?? null;
   if (!hasApiDesignStage(session.flow) && (!contract || contract.kind === "none")) return null;
@@ -50,12 +53,14 @@ export function ApiContractSection({ session, initial, initialSelected, initialC
       <span className="ron-contract-rule" />
       {pending > 0 && <span className="ron-contract-count">{pendingBadgeText(pending)}</span>}
     </div>
-    <SectionBody session={session} snapshot={snapshot} refresh={refresh} initialSelected={initialSelected} initialCheck={initialCheck} />
+    <SectionBody session={session} snapshot={snapshot} refresh={refresh} initialSelected={initialSelected} initialCheck={initialCheck} drafts={drafts} actions={actions} />
   </section>;
 }
 
-function SectionBody({ session, snapshot, refresh, initialSelected, initialCheck }: {
+function SectionBody({ session, snapshot, refresh, initialSelected, initialCheck, drafts, actions }: {
   session: ContractSectionProps["session"];
+  drafts: DraftStore;
+  actions: BuilderActions;
   snapshot: ContractSnapshot | null;
   refresh: () => Promise<void>;
   initialSelected?: string;
@@ -85,7 +90,7 @@ function SectionBody({ session, snapshot, refresh, initialSelected, initialCheck
   // así no se pierde la elección, el toggle abierto ni el foco.
   return <>
     {stale}
-    <ModuleBody session={session.name} module={snapshot.module} initialSelected={initialSelected} initialCheck={initialCheck} />
+    <ModuleBody session={session.name} module={snapshot.module} initialSelected={initialSelected} initialCheck={initialCheck} drafts={drafts} actions={actions} refresh={refresh} />
   </>;
 }
 
@@ -163,16 +168,27 @@ function defaultSelection(module: BuilderModule): string | null {
   return items.find((item) => item.status !== "approved")?.id ?? null;
 }
 
-function ModuleBody({ session, module, initialSelected, initialCheck }: { session: string; module: BuilderModule; initialSelected?: string; initialCheck?: OpenApiCheck | null }) {
+function ModuleBody({ session, module, initialSelected, initialCheck, drafts, actions, refresh }: {
+  session: string;
+  module: BuilderModule;
+  initialSelected?: string;
+  initialCheck?: OpenApiCheck | null;
+  drafts: DraftStore;
+  actions: BuilderActions;
+  refresh: () => Promise<void>;
+}) {
   // La elección es estado de la vista, no del poll: un módulo nuevo no la mueve mientras el elemento exista.
   const [chosen, setChosen] = useState<string | null>(initialSelected ?? null);
   const exists = (id: string | null) => !!id && (module.endpoints.some((e) => e.id === id) || (module.tables ?? []).some((t) => t.id === id));
   const selected = exists(chosen) ? chosen : defaultSelection(module);
   const endpoint = module.endpoints.find((e) => e.id === selected);
   const table = (module.tables ?? []).find((t) => t.id === selected);
+  // Tras cada acción se vuelve a leer el módulo (el refresh va en cola si hay un poll en curso).
+  const edit = { store: drafts, actions, onChanged: () => { void refresh(); } };
   return <>
     <ModuleOverview module={module} selected={selected} onSelect={setChosen} />
-    {endpoint && <EndpointView key={endpoint.id} session={session} module={module.id} endpoint={endpoint} initialCheck={initialCheck} />}
-    {table && <TableView key={table.id} session={session} module={module.id} table={table} />}
+    <ModuleActions session={session} module={module} store={drafts} actions={actions} onChanged={edit.onChanged} onAdded={setChosen} />
+    {endpoint && <EndpointView key={endpoint.id} session={session} module={module.id} endpoint={endpoint} initialCheck={initialCheck} edit={edit} />}
+    {table && <TableView key={table.id} session={session} module={module.id} table={table} edit={edit} />}
   </>;
 }

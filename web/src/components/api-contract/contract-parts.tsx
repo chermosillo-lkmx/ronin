@@ -81,19 +81,46 @@ export function RevisionDiff({ previous, spec, revision, note, history }: {
   note?: string;
   history: readonly BuilderHistoryEntry[];
 }) {
-  const diffs = diffSpecs(previous, spec);
   return <section className="ron-contract-revdiff">
     <h5>{`Cambios de la revisión ${revision}`}</h5>
     <p className="ron-contract-note">{`Por ${changeAuthor(history)}: ${note?.trim() || "sin nota"}`}</p>
-    {diffs.length === 0
-      ? <p className="ron-contract-muted">Sin diferencias de forma con la revisión anterior.</p>
-      : <ul className="ron-contract-diff">
-        {diffs.map((diff) => <li key={`${diff.kind}:${diff.path}`} className={diff.kind}>
-          <DiffMark kind={diff.kind} />
-          <code>{diff.path || "todo"}</code>
-          {diff.before !== undefined && <span className="ron-contract-before"><span className="ron-sr">antes: </span>{diffValueText(diff.before)}</span>}
-          {diff.after !== undefined && <span className="ron-contract-after"><span className="ron-sr">ahora: </span>{diffValueText(diff.after)}</span>}
-        </li>)}
-      </ul>}
+    <DiffList before={previous} after={spec} empty="Sin diferencias de forma con la revisión anterior." />
+  </section>;
+}
+
+/** Lista de diferencias campo por campo entre dos specs, con marcas + / − / ~ y texto oculto. */
+export function DiffList({ before, after, empty }: { before: unknown; after: unknown; empty: string }) {
+  const diffs = diffSpecs(before, after);
+  if (diffs.length === 0) return <p className="ron-contract-muted">{empty}</p>;
+  return <ul className="ron-contract-diff">
+    {diffs.map((diff) => <li key={`${diff.kind}:${diff.path}`} className={diff.kind}>
+      <DiffMark kind={diff.kind} />
+      <code>{diff.path || "todo"}</code>
+      {diff.before !== undefined && <span className="ron-contract-before"><span className="ron-sr">antes: </span>{diffValueText(diff.before)}</span>}
+      {diff.after !== undefined && <span className="ron-contract-after"><span className="ron-sr">ahora: </span>{diffValueText(diff.after)}</span>}
+    </li>)}
+  </ul>;
+}
+
+/**
+ * «Lo que cambió el agente» mientras César editaba: qué revisión llegó, las diferencias contra la
+ * que César vio y «Reaplicar mi edición». El encabezado recibe el foco cuando el guardado choca.
+ */
+export function ConflictPanel({ id, baseRevision, conflict, seenSpec, onReapply, reapplyError }: {
+  id: string;
+  baseRevision: number;
+  conflict: { revision: number; spec: unknown };
+  seenSpec: unknown;
+  onReapply: () => void;
+  reapplyError?: string;
+}) {
+  const headingId = `${id}-title`;
+  return <section className="ron-ce-conflict" aria-labelledby={headingId}>
+    <h6 id={headingId} tabIndex={-1}>Lo que cambió el agente</h6>
+    <p>{`El agente publicó la revisión ${conflict.revision} mientras editabas (partiste de la revisión ${baseRevision}). Tu borrador sigue aquí y no se guardó nada.`}</p>
+    <DiffList before={seenSpec} after={conflict.spec} empty="Sin diferencias de forma con lo que viste." />
+    <p className="ron-contract-muted">{"Reaplicar pone tus cambios sobre la revisión nueva; lo que no tocaste toma lo del agente. Después revisa y guarda otra vez."}</p>
+    <button type="button" className="n-btn n-btn-secondary" aria-describedby={reapplyError ? `${id}-err` : undefined} onClick={onReapply}>Reaplicar mi edición</button>
+    {reapplyError && <p id={`${id}-err`} className="ron-ce-error">{reapplyError}</p>}
   </section>;
 }

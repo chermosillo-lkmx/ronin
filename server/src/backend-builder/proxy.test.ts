@@ -72,6 +72,28 @@ test("lista blanca: cada ruta permitida es true", () => {
   for (const [method, path] of allowed) assert.equal(isAllowedBuilderRequest(method, path), true, `${method} ${path}`);
 });
 
+test("lista blanca: acciones de una tabla con id `t:<nombre>` crudo", () => {
+  for (const action of ["comment", "approve", "request-changes", "edit"]) {
+    assert.equal(isAllowedBuilderRequest("POST", `api/modules/lie_321/tables/t:fill/${action}`), true, action);
+    assert.equal(isAllowedBuilderRequest("POST", `/api/modules/m/tables/t:fill_line-2/${action}`), true, action);
+  }
+  const denied = [
+    "api/modules/m/tables/t%3Afill/edit",
+    "api/modules/m/tables/x:y/edit",
+    "api/modules/m/tables/t:../x/edit",
+    "api/modules/m/tables/t:..%2Fx/edit",
+    "api/modules/m/tables/t:Fill/edit",
+    "api/modules/m/tables/t:/edit",
+    "api/modules/m/tables/t:fill:x/edit",
+    "api/modules/m/endpoints/t:fill/edit",
+    "api/modules/m/endpoints/t:fill/comment",
+    "api/modules/t:m/comment",
+    "api/modules/m/tables/t:fill/delete",
+  ];
+  for (const path of denied) assert.equal(isAllowedBuilderRequest("POST", path), false, path);
+  assert.equal(isAllowedBuilderRequest("GET", "api/modules/m/tables/t:fill/edit"), false);
+});
+
 test("lista blanca: traversal, codificaciones, otras rutas y otros métodos son false", () => {
   const denied: [string, string][] = [
     ["GET", ""],

@@ -22,6 +22,9 @@ const POST_ROUTES = [
   "api/images",
   `api/modules/${ID}/(?:comment|request|add-endpoint|add-table)`,
   `api/modules/${ID}/(?:endpoints|tables)/${ID}/(?:comment|approve|request-changes|edit)`,
+  // Las tablas del builder tienen id `t:<nombre>` (TABLE_PREFIX de store.py) y el builder no
+  // decodifica la ruta: el `t:` va crudo y sólo en el segmento de la tabla.
+  `api/modules/${ID}/tables/t:${ID}/(?:comment|approve|request-changes|edit)`,
 ].map((route) => new RegExp(`^${route}$`));
 /** Query permitida: nombres de tabla y separadores; nada de `/`, `\`, `#` ni `..`. */
 const QUERY = /^[A-Za-z0-9._,=&+%-]*$/;

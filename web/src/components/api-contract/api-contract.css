@@ -138,6 +138,68 @@
 :root[data-ronin-theme="eva"] .ron-contract-thread li.is-cesar { border-left-color: var(--eu-accent); }
 :root[data-ronin-theme="eva"] .ron-contract-badge { background: var(--eu-accent); color: var(--eu-accent-ink); }
 
+/* ═══ Armar el contrato: editores, acciones y comentarios ════════════════════════════════
+   Pensado para 320 px: todo apilado; con espacio, los pares de campos van lado a lado.
+   Objetivos táctiles ≥ 24 × 24. Errores en texto (no sólo color) y enlazados por aria-describedby. */
+.ron-ca { margin: 8px 0 10px; display: flex; flex-direction: column; gap: 6px; }
+.ron-ca-module { padding-top: 6px; border-top: 1px solid var(--color-divider); }
+.ron-ca-approved { color: var(--status-ok); font-size: 11.5px; align-self: center; }
+.ron-ca-more { border: 1px solid var(--color-divider); border-radius: var(--radius-sm); padding: 0 8px; }
+.ron-ca-more[open] { padding-bottom: 8px; }
+.ron-ca-more > summary { min-height: 28px; display: flex; align-items: center; cursor: pointer; color: var(--color-neutral-300); font-size: 11.5px; }
+.ron-ca-more > summary:focus-visible { outline: 2px solid var(--color-accent-300); outline-offset: 2px; }
+
+.ron-ce { margin: 6px 0; padding: 8px; border: 1px solid var(--color-accent-700); border-radius: var(--radius-md); background: color-mix(in srgb, var(--color-accent-900) 40%, transparent); display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ron-ce h5 { margin: 0; color: var(--color-text); text-transform: none; letter-spacing: 0; font-size: 12px; overflow-wrap: anywhere; }
+.ron-ce-field { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.ron-ce-field > label, .ron-cc > label { color: var(--color-neutral-300); font-size: 11px; font-weight: 600; }
+.ron-contract .ron-ce-input { min-height: 28px; padding: 4px 8px; font-size: 12px; }
+.ron-contract textarea.ron-ce-input { min-height: 0; }
+.ron-contract .ron-ce-input.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; }
+.ron-contract .ron-ce-input[aria-invalid="true"] { border-color: var(--status-fail); box-shadow: inset 3px 0 0 var(--status-fail); }
+.ron-contract p.ron-ce-error { margin: 0; color: var(--status-fail); font-size: 11px; }
+.ron-contract p.ron-ce-error::before { content: "⚠ "; }
+.ron-contract p.ron-ce-hint { margin: 0; color: var(--color-neutral-500); font-size: 10.5px; }
+.ron-contract p.ron-ce-status { margin: 0; color: var(--color-neutral-300); font-size: 11px; }
+.ron-contract p.ron-ce-status:empty { display: none; }
+.ron-ce-form-error:focus-visible { outline: 2px solid var(--color-accent-300); outline-offset: 2px; }
+.ron-ce-grid { display: grid; grid-template-columns: 1fr; gap: 6px; }
+@container ron-contract (min-width: 440px) {
+  .ron-ce-grid { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+  .ron-ce-row { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
+}
+.ron-ce-rows, .ron-ce-group { margin: 0; padding: 6px; border: 1px solid var(--color-divider); border-radius: var(--radius-sm); display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ron-ce-rows > legend, .ron-ce-group > legend { padding: 0 4px; color: var(--color-neutral-400); font-size: 10.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
+.ron-ce-row { margin: 0; padding: 6px; border: 1px dashed var(--color-divider); border-radius: var(--radius-sm); display: grid; grid-template-columns: 1fr; gap: 4px; align-items: end; min-width: 0; }
+.ron-ce-row > legend { padding: 0 4px; color: var(--color-neutral-500); font-size: 10.5px; }
+.ron-ce-check { display: flex; align-items: center; gap: 6px; min-height: 24px; }
+.ron-ce-check input { width: 16px; height: 16px; margin: 4px; accent-color: var(--color-accent); }
+.ron-ce-check label { min-height: 24px; display: inline-flex; align-items: center; color: var(--color-neutral-300); font-size: 11.5px; cursor: pointer; }
+.ron-ce-buttons { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.ron-contract .ron-ce-buttons .n-btn, .ron-contract .ron-ce-small, .ron-ca .n-btn { min-height: 28px; min-width: 24px; margin-top: 0; padding: 4px 10px; font-size: 12px; }
+.ron-contract .ron-ce-small { justify-self: start; align-self: flex-start; }
+.ron-contract .n-btn[aria-disabled="true"] { opacity: .6; cursor: progress; }
+.ron-contract .n-btn[aria-busy="true"]::after { content: "…"; }
+
+.ron-ce-conflict { padding: 8px; border: 1px solid var(--status-warn); border-left-width: 3px; border-radius: var(--radius-sm); background: var(--status-warn-tint); }
+.ron-ce-conflict h6 { margin: 0 0 4px; color: var(--color-text); font-size: 12px; }
+.ron-ce-conflict h6::before { content: "! "; color: var(--status-warn); }
+.ron-ce-conflict h6:focus-visible { outline: 2px solid var(--color-accent-300); outline-offset: 2px; }
+
+.ron-cc { display: flex; flex-direction: column; gap: 4px; }
+.ron-cc .n-btn { align-self: flex-start; }
+.ron-cc-images { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px; }
+.ron-cc-images li { display: flex; flex-direction: column; gap: 2px; max-width: 120px; }
+.ron-cc-images img { display: block; max-width: 120px; max-height: 90px; object-fit: contain; border: 1px solid var(--color-divider); border-radius: var(--radius-sm); }
+
+:root[data-ronin-theme="eva"] .ron-contract :is(.ron-ce, .ron-ce-rows, .ron-ce-group, .ron-ce-row, .ron-ce-conflict, .ron-ca-more, .ron-ce-input, .ron-cc-images img) { border-radius: 0; }
+:root[data-ronin-theme="eva"] .ron-ce { border-color: var(--eu-accent); background: transparent; }
+:root[data-ronin-theme="eva"] .ron-ce-rows > legend, :root[data-ronin-theme="eva"] .ron-ce-group > legend { color: var(--eu-muted); }
+:root[data-ronin-theme="eva"] .ron-ce h5, :root[data-ronin-theme="eva"] .ron-ce-conflict h6 { color: var(--eu-accent); }
+:root[data-ronin-theme="eva"] .ron-contract :is(.ron-ce-buttons, .ron-ca, .ron-cc) .n-btn { white-space: normal; text-align: center; }
+:root[data-ronin-theme="eva"] .ron-contract :is(summary, h6, .ron-ce-form-error):focus-visible { outline-color: var(--eu-accent); }
+:root[data-ronin-theme="eva"] .ron-ce-check input { accent-color: var(--eu-accent); }
+
 @media (prefers-reduced-motion: reduce) {
   .ron-contract *, .ron-contract-badge { transition: none !important; animation: none !important; }
 }

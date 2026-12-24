@@ -1,7 +1,7 @@
 import type { PerfBucket, PerfReport } from "./components/perf/model";
 import type { GatesSnapshot, RunSummary, TelegramRepoRow, TelegramStatus } from "./types";
 import type { SkillDistillState, SkillLearningView, SkillProposalAction, SkillProposalDetail, SkillProposalSummary, SkillResolution } from "./types";
-import type { BackendBuilderSettings, BuilderStatus, OpenApiCheck, SessionContract, DistillState, EngineChoice, KnowledgeBaseGeneration, KnowledgeBaseInfo, MemoryAction, MemoryKind, RepoMemoryView, TestCasesFile, TestMatrixRow, TestRepoConfig, TestRun, TestSelection, TestStartResult, TestSuite, PreflightCheck, PromptTemplate, RepoOverrideConfig, ReportMeta, ReposConfig, SessionCleanupReport, SessionPresentation, SkillDocument, SkillRef, SkillSummary, TmuxInventoryResult, TmuxSessionInfo, ProposalStatus, TrustedRoots, WorkflowAnalysis, WorkflowCatalog, WorkflowCatalogItem, WorkflowConfig, WorkflowProposal } from "./types";
+import type { BackendBuilderSettings, BuilderEndpointSpec, BuilderModule, BuilderStatus, BuilderTableSpec, OpenApiCheck, SessionContract, DistillState, EngineChoice, KnowledgeBaseGeneration, KnowledgeBaseInfo, MemoryAction, MemoryKind, RepoMemoryView, TestCasesFile, TestMatrixRow, TestRepoConfig, TestRun, TestSelection, TestStartResult, TestSuite, PreflightCheck, PromptTemplate, RepoOverrideConfig, ReportMeta, ReposConfig, SessionCleanupReport, SessionPresentation, SkillDocument, SkillRef, SkillSummary, TmuxInventoryResult, TmuxSessionInfo, ProposalStatus, TrustedRoots, WorkflowAnalysis, WorkflowCatalog, WorkflowCatalogItem, WorkflowConfig, WorkflowProposal } from "./types";
 
 /** Carries the server's {path, code} (T11/T13) so a save failure can be shown per-field, or as
  *  a clear "someone is mid-flight on this stage" message (STAGE_IN_FLIGHT, T13), not just text. */
@@ -423,6 +423,67 @@ export async function builderPost<T>(path: string, body: unknown): Promise<T> {
 export function builderImageUrl(name: string): string {
   return `/api/backend-builder/b/images/${encodeURIComponent(name)}`;
 }
+
+/**
+ * Ruta de un endpoint o tabla del módulo. Las tablas tienen id `t:<nombre>`: el builder no decodifica
+ * la ruta, así que el `t:` va crudo (la lista blanca del proxy lo espera así) y el resto codificado.
+ */
+export function builderItemPath(module: string, item: string): string {
+  const base = `api/modules/${encodeURIComponent(module)}`;
+  return item.startsWith("t:")
+    ? `${base}/tables/t:${encodeURIComponent(item.slice(2))}`
+    : `${base}/endpoints/${encodeURIComponent(item)}`;
+}
+
+/**
+ * ¿El builder rechazó la acción porque la revisión vista ya no es la actual? Su mensaje es
+ * «El endpoint cambió. Revisa la versión nueva antes de …» (store.py); se acepta también un
+ * «revision mismatch» genérico.
+ */
+export function isStaleRevisionError(failure: unknown): boolean {
+  if (!(failure instanceof BuilderRequestError) || failure.status !== 400) return false;
+  return /^El endpoint cambió/.test(failure.message) || (/revisi[oó]n/i.test(failure.message) && /mismatch|cambi|vieja|stale/i.test(failure.message));
+}
+
+export type BuilderRequestKind = "table" | "endpoint" | "requirement";
+export type BuilderModuleWithAdded = BuilderModule & { added?: string };
+
+/** Lo que César hace en el contrato desde Ronin; cada acción va al builder y le deja algo al agente. */
+export interface BuilderActions {
+  loadModule(module: string): Promise<BuilderModule>;
+  editEndpoint(module: string, endpoint: string, body: { spec: BuilderEndpointSpec; revision: number; note: string; approve: boolean }): Promise<BuilderModule>;
+  editTable(module: string, table: string, spec: BuilderTableSpec, text: string): Promise<BuilderModule>;
+  /** `item` null = hilo del módulo. */
+  comment(module: string, item: string | null, text: string): Promise<BuilderModule>;
+  approve(module: string, item: string, revision: number, text?: string): Promise<BuilderModule>;
+  requestChanges(module: string, item: string, text: string): Promise<BuilderModule>;
+  requestItem(module: string, kind: BuilderRequestKind, text: string): Promise<BuilderModule>;
+  addEndpoint(module: string, input: { method: string; path: string; summary: string }): Promise<BuilderModuleWithAdded>;
+  addTable(module: string, name: string): Promise<BuilderModule>;
+  /** Sube una imagen pegada (data URL en base64) y devuelve su nombre en `images/`. */
+  uploadImage(dataUrl: string): Promise<string>;
+}
+
+type Post = <T>(path: string, body: unknown) => Promise<T>;
+type Get = <T>(path: string) => Promise<T>;
+
+export function createBuilderActions(post: Post = builderPost, get: Get = builderGet): BuilderActions {
+  const moduleBase = (module: string) => `api/modules/${encodeURIComponent(module)}`;
+  return {
+    loadModule: (module) => get<BuilderModule>(moduleBase(module)),
+    editEndpoint: (module, endpoint, body) => post<BuilderModule>(`${builderItemPath(module, endpoint)}/edit`, body),
+    editTable: (module, table, spec, text) => post<BuilderModule>(`${builderItemPath(module, table)}/edit`, { spec, text }),
+    comment: (module, item, text) => post<BuilderModule>(item === null ? `${moduleBase(module)}/comment` : `${builderItemPath(module, item)}/comment`, { text }),
+    approve: (module, item, revision, text) => post<BuilderModule>(`${builderItemPath(module, item)}/approve`, text ? { revision, text } : { revision }),
+    requestChanges: (module, item, text) => post<BuilderModule>(`${builderItemPath(module, item)}/request-changes`, { text }),
+    requestItem: (module, kind, text) => post<BuilderModule>(`${moduleBase(module)}/request`, { kind, text }),
+    addEndpoint: (module, input) => post<BuilderModuleWithAdded>(`${moduleBase(module)}/add-endpoint`, input),
+    addTable: (module, name) => post<BuilderModule>(`${moduleBase(module)}/add-table`, { name }),
+    uploadImage: async (dataUrl) => (await post<{ name: string }>("api/images", { data: dataUrl })).name,
+  };
+}
+
+export const builderActions = createBuilderActions();
 
 // ---- Telegram: los textos de error del server son fijos y en español; se muestran tal cual ----
 export class TelegramRequestError extends Error {

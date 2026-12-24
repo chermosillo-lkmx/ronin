@@ -1,16 +1,23 @@
+import type { BuilderActions } from "../../api";
 import type { BuilderEndpoint, OpenApiCheck } from "../../types";
+import { ContractActions } from "./ContractActions";
+import type { DraftStore } from "./contract-drafts";
 import { STATUS_LABEL, domId } from "./contract-model";
 import { BuilderLink, CommentList, FieldList, JsonExample, RevisionDiff } from "./contract-parts";
 import { CurrentVsNew } from "./CurrentVsNew";
 
 const EFFECT_LABEL = { insert: "inserta", update: "actualiza", delete: "borra", read: "lee" } as const;
 
-/** Detalle de un endpoint (sólo lectura): todo lo del objetivo 3 del spec, más hoy contra nuevo. */
-export function EndpointView({ session, module, endpoint, initialCheck }: {
+/**
+ * Detalle de un endpoint: todo lo del objetivo 3 del spec, más hoy contra nuevo. Con `edit`
+ * (tienda de borradores y acciones del builder) también aprobar, editar, pedir cambios y comentar.
+ */
+export function EndpointView({ session, module, endpoint, initialCheck, edit }: {
   session: string;
   module: string;
   endpoint: BuilderEndpoint;
   initialCheck?: OpenApiCheck | null;
+  edit?: { store: DraftStore; actions: BuilderActions; onChanged?: () => void };
 }) {
   const spec = endpoint.spec;
   const isChange = spec.change === "change";
@@ -34,6 +41,7 @@ export function EndpointView({ session, module, endpoint, initialCheck }: {
     {spec.permission && <p className="ron-contract-permission">{"Permiso "}<code>{spec.permission}</code></p>}
     {spec.owner_module && <p className="ron-contract-note">{`De otro módulo (${spec.owner_module}): ${spec.reason ?? ""}`}</p>}
     <BuilderLink module={module} item={endpoint.id} label={`${spec.method} ${spec.path}`} />
+    {edit && <ContractActions session={session} module={module} item={endpoint} kind="endpoint" store={edit.store} actions={edit.actions} onChanged={edit.onChanged} />}
 
     {endpoint.previous_spec && <RevisionDiff previous={endpoint.previous_spec} spec={spec} revision={endpoint.revision} note={endpoint.change_note} history={endpoint.history} />}
 

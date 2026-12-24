@@ -1,4 +1,7 @@
+import type { BuilderActions } from "../../api";
 import type { BuilderColumn, BuilderTable } from "../../types";
+import { ContractActions } from "./ContractActions";
+import type { DraftStore } from "./contract-drafts";
 import { STATUS_LABEL, domId } from "./contract-model";
 import { BuilderLink, CommentList, DiffMark, RevisionDiff } from "./contract-parts";
 import { alignNamed, type AlignedRow } from "./spec-diff";
@@ -12,8 +15,16 @@ function columnText(column: BuilderColumn): string {
   ].filter(Boolean).join(" · ");
 }
 
-/** Detalle de una tabla (sólo lectura). Con `change: "change"` compara contra la base local (`before`). */
-export function TableView({ session, module, table }: { session: string; module: string; table: BuilderTable }) {
+/**
+ * Detalle de una tabla. Con `change: "change"` compara contra la base local (`before`). Con `edit`
+ * también aprobar, editar (la acción del builder), pedir cambios y comentar.
+ */
+export function TableView({ session, module, table, edit }: {
+  session: string;
+  module: string;
+  table: BuilderTable;
+  edit?: { store: DraftStore; actions: BuilderActions; onChanged?: () => void };
+}) {
   const spec = table.spec;
   const isChange = table.change === "change";
   const rows: AlignedRow<BuilderColumn>[] = isChange
@@ -32,6 +43,7 @@ export function TableView({ session, module, table }: { session: string; module:
     </p>
     {spec.summary && <p className="ron-contract-summary">{spec.summary}</p>}
     <BuilderLink module={module} item={table.id} label={`tabla ${spec.name}`} />
+    {edit && <ContractActions session={session} module={module} item={table} kind="table" store={edit.store} actions={edit.actions} onChanged={edit.onChanged} />}
 
     {table.previous_spec && <RevisionDiff previous={table.previous_spec} spec={spec} revision={table.revision} note={table.change_note} history={table.history} />}
 
