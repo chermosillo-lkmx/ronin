@@ -32,6 +32,7 @@ function launchDeps(overrides: Partial<ManagedSessionLaunchDeps> = {}): ManagedS
     ensureCycleDir: () => {},
     removeCycleDir: () => {},
     writeFlow: () => {},
+    readBackendBuilderSettings: () => ({ backendBuilderDir: "/b/tools/backend-builder", apiRepos: [] }),
     writeJsonAtomic: (file, value) => writes.set(file, value),
     readWrite: (file) => writes.get(file),
     memoryBlockFor: () => "",
@@ -410,4 +411,44 @@ test("channel se persiste en launch.json", async () => {
   await launchManagedSession({ repo: "monorepo", workflowId: "wf-test", name: "cowork-canal", channel: "telegram" }, deps);
   const launch = deps.readWrite?.("/cycles/cowork-canal/launch.json") as Record<string, unknown>;
   assert.equal(launch.channel, "telegram");
+});
+
+test("API repo launch freezes «Definir API» first and lists it in the prompt, leaving the catalog untouched", async () => {
+  const frozen: unknown[] = [];
+  const prompts: string[] = [];
+  const base = launchDeps();
+  const catalog = base.findWorkflowCatalogItem("wf-test")!;
+  catalog.config.stages[1].role = "impl";
+  const before = structuredClone(catalog);
+  await launchManagedSession(
+    { repo: "monorepo", workflowId: "wf-test", name: "cowork-api", request: "cambia el endpoint", inputs: { ticket: "T-1" } },
+    {
+      ...base,
+      findWorkflowCatalogItem: () => catalog,
+      readBackendBuilderSettings: () => ({ backendBuilderDir: "/opt/x/tools/backend-builder", apiRepos: [{ repo: "monorepo" }] }),
+      writeFlow: (_cycle, config) => { frozen.push(config); },
+      deliverPrompt: async (_name, text) => { prompts.push(text); },
+    },
+  );
+  const config = frozen[0] as { stages: { key: string; verifyCmd?: string }[] };
+  assert.deepEqual(config.stages.map((s) => s.key), ["api-design", "plan", "implement"]);
+  assert.equal(config.stages[0].verifyCmd, "/opt/x/scripts/api-design-gate.sh");
+  assert.match(prompts[0], /1\. touch \/cycles\/cowork-api\/api-design/);
+  assert.deepEqual(catalog, before);
+});
+
+test("non-API repo launch freezes the catalog config as is", async () => {
+  const frozen: unknown[] = [];
+  const base = launchDeps();
+  const catalog = base.findWorkflowCatalogItem("wf-test")!;
+  catalog.config.stages[1].role = "impl";
+  await launchManagedSession(
+    { repo: "monorepo", workflowId: "wf-test", name: "cowork-noapi" },
+    {
+      ...base,
+      readBackendBuilderSettings: () => ({ backendBuilderDir: "/b", apiRepos: [{ repo: "otro" }] }),
+      writeFlow: (_cycle, config) => { frozen.push(config); },
+    },
+  );
+  assert.equal(frozen[0], catalog.config);
 });

@@ -11,6 +11,8 @@ import { isSafeSessionName } from "./session-name.js";
 import { cycleDirForSession, ensureCycleDir, removeCycleDir, writeFlow } from "./stages.js";
 import { buildWorkflowRequestPrompt } from "./templates.js";
 import { createSession, hasSession, killSession } from "./tmux.js";
+import { withApiDesignStage } from "./backend-builder/api-design-stage.js";
+import { readBackendBuilderSettings } from "./settings.js";
 import { findWorkflowCatalogItem, type WorkflowCatalogItem } from "./workflow-catalog.js";
 import type { WorkflowConfig } from "./workflow.js";
 import { addWorktree, removeWorktree, resolveBaseRef, worktreePathForSession } from "./worktree.js";
@@ -97,6 +99,7 @@ export interface ManagedSessionLaunchDeps {
   ensureCycleDir: typeof ensureCycleDir;
   removeCycleDir: typeof removeCycleDir;
   writeFlow: typeof writeFlow;
+  readBackendBuilderSettings: typeof readBackendBuilderSettings;
   writeJsonAtomic: typeof writeJsonAtomic;
   deliverPrompt?: (session: string, prompt: string) => Promise<void>;
   /** Comando que arma el entorno del worktree; null → este repo no provisiona. */
@@ -116,7 +119,7 @@ export interface ManagedSessionLaunchDeps {
 const launchDeps: ManagedSessionLaunchDeps = {
   listRepos, resolveCwd, hasSession, findWorkflowCatalogItem, worktreePathForSession, resolveBaseRef,
   addWorktree, removeWorktree, createSession, killSession, cycleDirForSession,
-  ensureCycleDir, removeCycleDir, writeFlow, writeJsonAtomic, deliverPrompt: sendWhenReady,
+  ensureCycleDir, removeCycleDir, writeFlow, readBackendBuilderSettings, writeJsonAtomic, deliverPrompt: sendWhenReady,
   setupCommandFor: getRepoSetupCommand, provision: provisionWorktree,
   memoryBlockFor: (repo) => memoryBlockForLaunch(repo),
   skillIndexFor: (repo) => skillIndexForLaunch(repo, { logError: (error) => console.error("[claude-cowork] índice de skills", error) }),
@@ -239,9 +242,11 @@ export async function launchManagedSession(input: ManagedSessionLaunchInput, inj
     tmuxCreated = true;
     deps.ensureCycleDir(cycle);
     cycleCreated = true;
-    deps.writeFlow(cycle, workflow.config);
+    const backend = deps.readBackendBuilderSettings();
+    const config = withApiDesignStage(workflow.config, input.repo, backend.apiRepos, backend.backendBuilderDir);
+    deps.writeFlow(cycle, config);
     const request = input.request?.trim();
-    const deliverPrompt = request || workflow.config.inputs?.length ? deps.deliverPrompt : undefined;
+    const deliverPrompt = request || config.inputs?.length ? deps.deliverPrompt : undefined;
     // Sólo se consulta la memoria si hay prompt que entregar: así `uses` cuenta inyecciones reales.
     const memory = deliverPrompt ? memoryBlockOrEmpty(deps, input.repo) : "";
     // Mismo criterio para el índice: `uses` cuenta sólo lanzamientos que de verdad lo recibieron.
@@ -257,7 +262,7 @@ export async function launchManagedSession(input: ManagedSessionLaunchInput, inj
 
     if (deliverPrompt) {
       const title = (request ?? "").split(/\r?\n/, 1)[0].slice(0, 70);
-      const prompt = buildWorkflowRequestPrompt({ workflow: workflow.config, cycle, repo: input.repo, request: request ?? "", title, key: input.name, inputs });
+      const prompt = buildWorkflowRequestPrompt({ workflow: config, cycle, repo: input.repo, request: request ?? "", title, key: input.name, inputs });
       // Literal a propósito: ni el bloque ni el índice pasan por renderPrompt, así que un `{repo}` no se sustituye.
       void deliverPrompt(input.name, [memory, skillIndex.text, prompt].filter(Boolean).join("\n\n"))
         .catch((error) => deps.logError?.(error));
