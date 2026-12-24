@@ -26,6 +26,20 @@ function setup() {
   return { root, deps, cycle };
 }
 
+test("sessionContract: builderUrl usa el puerto del config.json del builder configurado", () => {
+  const { root, deps } = setup();
+  try {
+    const dir = join(root, "builder");
+    mkdirSync(dir);
+    writeFileSync(join(dir, "config.json"), JSON.stringify({ port: 9123 }));
+    const result = sessionContract("nadie", { ...deps, readSettings: () => ({ backendBuilderDir: dir, apiRepos: [] }) });
+    assert.equal(result.status, 200);
+    assert.equal((result.body as { builderUrl?: string }).builderUrl, "http://127.0.0.1:9123");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("sessionContract: nombre inválido → 400", () => {
   const { root, deps } = setup();
   try {
@@ -42,7 +56,7 @@ test("sessionContract: sesión desconocida → kind none, sin repo, no es repo d
   try {
     assert.deepEqual(sessionContract("nadie", deps), {
       status: 200,
-      body: { kind: "none", prDone: false, isApiRepo: false, builder: status },
+      body: { kind: "none", prDone: false, isApiRepo: false, builder: status, builderUrl: "http://127.0.0.1:8071" },
     });
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -55,17 +69,17 @@ test("sessionContract: repo de launch.json, isApiRepo y serviceUrl desde ajustes
     cycle("s1", { "launch.json": { repo: "ant-liebre-api" }, "api-design.json": { module: "facturas" }, pr: "" });
     assert.deepEqual(sessionContract("s1", deps), {
       status: 200,
-      body: { kind: "module", module: "facturas", prDone: true, repo: "ant-liebre-api", isApiRepo: true, builder: status, serviceUrl: "http://127.0.0.1:8000" },
+      body: { kind: "module", module: "facturas", prDone: true, repo: "ant-liebre-api", isApiRepo: true, builder: status, builderUrl: "http://127.0.0.1:8071", serviceUrl: "http://127.0.0.1:8000" },
     });
     cycle("s2", { "adopted.json": { repo: "monorepo" }, "api-design.json": { skip: "solo UI" } });
     assert.deepEqual(sessionContract("s2", deps), {
       status: 200,
-      body: { kind: "skip", reason: "solo UI", prDone: false, repo: "monorepo", isApiRepo: true, builder: status },
+      body: { kind: "skip", reason: "solo UI", prDone: false, repo: "monorepo", isApiRepo: true, builder: status, builderUrl: "http://127.0.0.1:8071" },
     });
     cycle("s3", { "launch.json": { repo: "ronin" } });
     assert.deepEqual(sessionContract("s3", deps), {
       status: 200,
-      body: { kind: "none", prDone: false, repo: "ronin", isApiRepo: false, builder: status },
+      body: { kind: "none", prDone: false, repo: "ronin", isApiRepo: false, builder: status, builderUrl: "http://127.0.0.1:8071" },
     });
   } finally {
     rmSync(root, { recursive: true, force: true });

@@ -54,3 +54,14 @@ test("left identical when api-design already exists", () => {
   assert.equal(out, cfg);
   assert.equal(JSON.stringify(out), before);
 });
+
+test("la instrucción usa el epv de la carpeta configurada y manda la revisión al inspector de Ronin", () => {
+  const s = canonicalApiDesignStage("/srv/otro builder/tools/backend-builder", "http://127.0.0.1:9123");
+  assert.match(s.instruction!, /`\/srv\/otro builder\/tools\/backend-builder\/epv`/);
+  assert.doesNotMatch(s.instruction!, /~\/code\/claude-cowork/);
+  assert.doesNotMatch(s.instruction!, /8071/);
+  assert.match(s.instruction!, /inspector de Ronin/);
+  assert.match(s.instruction!, /http:\/\/127\.0\.0\.1:9123/);
+  // Sin URL explícita, la del puerto que dice el config.json del builder (8071 si no hay).
+  assert.match(canonicalApiDesignStage(BUILDER).instruction!, /`\/opt\/x\/tools\/backend-builder\/epv`[\s\S]*http:\/\/127\.0\.0\.1:8071/);
+});

@@ -15,13 +15,15 @@ import {
   type OpenApiFetchResult,
 } from "./openapi.js";
 import { builderJson } from "./proxy.js";
-import type { BuilderStatus } from "./supervisor.js";
+import { readBuilderPort, type BuilderStatus } from "./supervisor.js";
 
 /** Estado del contrato de una sesión tal como lo ve la UI. */
 export type SessionContract = ContractState & {
   repo?: string;
   isApiRepo: boolean;
   builder: BuilderStatus;
+  /** Origen de la UI del builder (`http://127.0.0.1:<puerto de su config.json>`) para «Abrir en el builder». */
+  builderUrl: string;
   serviceUrl?: string;
 };
 
@@ -45,7 +47,8 @@ export function sessionContract(
   }
   const state = readContractState(cycle);
   const repo = (deps.readCycleRepo ?? defaultReadCycleRepo)(cycle) ?? undefined;
-  const entry = repo ? deps.readSettings().apiRepos.find((item) => item.repo === repo) : undefined;
+  const settings = deps.readSettings();
+  const entry = repo ? settings.apiRepos.find((item) => item.repo === repo) : undefined;
   return {
     status: 200,
     body: {
@@ -53,6 +56,7 @@ export function sessionContract(
       ...(repo ? { repo } : {}),
       isApiRepo: entry !== undefined,
       builder: deps.builderStatus(),
+      builderUrl: `http://127.0.0.1:${readBuilderPort(settings.backendBuilderDir)}`,
       ...(entry?.serviceUrl ? { serviceUrl: entry.serviceUrl } : {}),
     },
   };

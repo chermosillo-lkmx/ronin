@@ -13,7 +13,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-os.environ.setdefault("EPV_DATA_DIR", tempfile.mkdtemp(prefix="epv-test-"))
+# Siempre un dir temporal propio: un EPV_DATA_DIR heredado podría ser el data/ real.
+os.environ["EPV_DATA_DIR"] = tempfile.mkdtemp(prefix="epv-test-")
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import store  # noqa: E402
 
@@ -41,7 +42,10 @@ def today() -> dict:
 class StoreTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        assert store.DATA_DIR != store.APP_DIR / "data", "the tests must not use the real data dir"
+        # setUp borra MODULES_DIR: sólo se permite el dir temporal que crea este archivo, nunca uno heredado del entorno.
+        data_dir = Path(store.DATA_DIR).resolve()
+        assert data_dir != (store.APP_DIR / "data").resolve(), "the tests must not use the real data dir"
+        assert data_dir.parent == Path(tempfile.gettempdir()).resolve() and data_dir.name.startswith("epv-test-"), f"the tests must use their own temp data dir, not {data_dir}"
 
     def setUp(self):
         shutil.rmtree(store.MODULES_DIR, ignore_errors=True)
