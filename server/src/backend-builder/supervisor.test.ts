@@ -115,8 +115,6 @@ test("externo que deja de responder: lanza el propio y pasa a running-own", asyn
   await h.sup.start();
   assert.equal(h.sup.status().state, "running-external");
   external = false;
-  h.spawned.length = 0;
-  const probeNow = h.spawned; void probeNow;
   const t = health(h);
   t.fn();
   await flush(); await flush();
@@ -174,4 +172,24 @@ test("stop no manda SIGKILL si el hijo ya salió", async () => {
   h.spawned[0].child.emit("exit", 0, "SIGTERM");
   h.timers.at(-1)!.fn();
   assert.deepEqual(h.spawned[0].child.killed, ["SIGTERM"]);
+});
+
+test("spawn lanzado por la vigilancia que falla con ENOENT no se reintenta antes de 60 s", async () => {
+  let external = true;
+  const h = harness({ probe: async () => external });
+  await h.sup.start();
+  h.advance(100_000);
+  external = false;
+  health(h).fn(); await flush(); await flush();
+  assert.equal(h.spawned.length, 1);
+  h.spawned[0].child.emit("error", Object.assign(new Error("ENOENT"), { code: "ENOENT" }));
+  assert.equal(h.sup.status().state, "failed");
+  h.timers.filter((t) => t.ms === 250 && !t.cleared).forEach((t) => { t.cleared = true; t.fn(); });
+  await flush(); await flush();
+  h.advance(30_000);
+  health(h).fn(); await flush(); await flush();
+  assert.equal(h.spawned.length, 1);
+  h.advance(31_000);
+  health(h).fn(); await flush(); await flush();
+  assert.equal(h.spawned.length, 2);
 });

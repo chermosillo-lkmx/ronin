@@ -90,6 +90,7 @@ export function createBuilderSupervisor(deps: BuilderSupervisorDeps) {
   async function spawnChild(): Promise<void> {
     state = "starting";
     const startedAt = now();
+    lastLaunchAt = startedAt;
     let proc: ChildProcess;
     try {
       proc = launch("python3", ["server.py"], { cwd: deps.dir, env: deps.env ?? process.env, stdio: "ignore" });
