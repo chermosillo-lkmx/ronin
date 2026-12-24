@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createElement } from "react";
 import { renderToString } from "react-dom/server";
-import { InspectorResizer, widthForDrag, widthForKey } from "./InspectorResizer";
+import { InspectorResizer, finishDrag, widthForDrag, widthForKey } from "./InspectorResizer";
 
 const W = 1600;
 
@@ -37,4 +37,19 @@ test("teclas: otras teclas no hacen nada", () => {
 test("arrastre: mover a la izquierda ensancha", () => {
   assert.equal(widthForDrag(320, 1000, 940, W), 380);
   assert.equal(widthForDrag(320, 1000, 1100, W), 280);
+});
+
+test("finishDrag es idempotente: persiste una sola vez, al soltar", () => {
+  const first = finishDrag({ x: 1000, width: 320, last: 380 });
+  assert.deepEqual(first, { state: null, commit: 380 });
+  assert.deepEqual(finishDrag(first.state), { state: null, commit: null });
+});
+
+test("el separador queda fuera del contenedor con scroll", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../DesktopApp.tsx", import.meta.url), "utf8");
+  const resizer = src.indexOf("<InspectorResizer");
+  const scroll = src.indexOf('<div className="ronin-inspector-scroll">');
+  assert.ok(resizer > -1 && scroll > resizer);
+  assert.match(src, /<\/ViewErrorBoundary><\/div><\/aside>/);
 });

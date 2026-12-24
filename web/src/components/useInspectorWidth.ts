@@ -32,6 +32,14 @@ function readStored(): number {
   }
 }
 
+export function persistInspectorWidth(width: number, storage: Pick<Storage, "setItem"> | undefined = globalThis.localStorage): void {
+  try {
+    storage?.setItem(INSPECTOR_STORAGE_KEY, String(width));
+  } catch {
+    // El ancho sigue funcionando aunque el almacenamiento no esté disponible.
+  }
+}
+
 function currentWindowWidth(): number {
   return typeof window === "undefined" ? SSR_WINDOW_WIDTH : window.innerWidth;
 }
@@ -45,15 +53,11 @@ export function useInspectorWidth() {
     return () => window.removeEventListener("resize", onResize);
   }, []);
   const width = clampInspectorWidth(preferred, windowWidth, INSPECTOR_RESERVED);
-  const setWidth = useCallback((next: number) => {
+  const setWidth = useCallback((next: number, persist = true) => {
     const clamped = clampInspectorWidth(next, currentWindowWidth(), INSPECTOR_RESERVED);
     setPreferred(clamped);
-    try {
-      globalThis.localStorage?.setItem(INSPECTOR_STORAGE_KEY, String(clamped));
-    } catch {
-      // El ancho sigue funcionando aunque el almacenamiento no esté disponible.
-    }
+    if (persist) persistInspectorWidth(clamped);
   }, []);
-  const reset = useCallback(() => setWidth(INSPECTOR_DEFAULT_WIDTH), [setWidth]);
+  const reset = useCallback(() => setWidth(INSPECTOR_DEFAULT_WIDTH, true), [setWidth]);
   return { width, setWidth, reset };
 }

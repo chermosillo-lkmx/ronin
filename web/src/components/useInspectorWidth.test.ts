@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   INSPECTOR_DEFAULT_WIDTH, INSPECTOR_KEY_STEP, INSPECTOR_MIN_WIDTH, INSPECTOR_RESERVED,
-  clampInspectorWidth, inspectorMaxWidth, parseStoredInspectorWidth,
+  clampInspectorWidth, inspectorMaxWidth, parseStoredInspectorWidth, persistInspectorWidth,
 } from "./useInspectorWidth";
 
 test("constantes del brief", () => {
@@ -41,4 +41,11 @@ test("almacenamiento: parsea y rechaza basura", () => {
   assert.equal(parseStoredInspectorWidth("NaN"), INSPECTOR_DEFAULT_WIDTH);
   assert.equal(parseStoredInspectorWidth("-5"), INSPECTOR_DEFAULT_WIDTH);
   assert.equal(parseStoredInspectorWidth("Infinity"), INSPECTOR_DEFAULT_WIDTH);
+});
+
+test("persistInspectorWidth escribe el ancho y tolera almacenamiento roto", () => {
+  const writes: Array<[string, string]> = [];
+  persistInspectorWidth(412, { setItem: (k, v) => void writes.push([k, v]) });
+  assert.deepEqual(writes, [["cowork-inspector-width", "412"]]);
+  assert.doesNotThrow(() => persistInspectorWidth(412, { setItem() { throw new Error("lleno"); } }));
 });

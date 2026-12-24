@@ -23,30 +23,47 @@ export function widthForDrag(startWidth: number, startX: number, x: number, winW
   return clampInspectorWidth(startWidth + (startX - x), winWidth, INSPECTOR_RESERVED);
 }
 
-export function InspectorResizer({ width, onChange, onReset }: { width: number; onChange: (width: number) => void; onReset: () => void }) {
-  const drag = useRef<{ x: number; width: number } | null>(null);
+export type DragState = { x: number; width: number; last: number };
+
+/** Cierra el arrastre una sola vez: devuelve el ancho a persistir (o null si ya estaba cerrado). */
+export function finishDrag(state: DragState | null): { state: null; commit: number | null } {
+  return { state: null, commit: state ? state.last : null };
+}
+
+const RESIZING_ATTR = "data-resizing";
+
+export function InspectorResizer({ width, onChange, onReset }: { width: number; onChange: (width: number, persist: boolean) => void; onReset: () => void }) {
+  const drag = useRef<DragState | null>(null);
   const max = Math.round(inspectorMaxWidth(windowWidth(), INSPECTOR_RESERVED));
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     const next = widthForKey(event.key, width, windowWidth());
     if (next === null) return;
     event.preventDefault();
-    onChange(next);
+    onChange(next, true);
   }
   function onPointerDown(event: PointerEvent<HTMLDivElement>) {
     if (event.button !== 0) return;
+    event.preventDefault();
     event.currentTarget.setPointerCapture?.(event.pointerId);
-    drag.current = { x: event.clientX, width };
+    event.currentTarget.closest(".ronin-desktop")?.setAttribute(RESIZING_ATTR, "");
+    drag.current = { x: event.clientX, width, last: width };
   }
   function onPointerMove(event: PointerEvent<HTMLDivElement>) {
     if (!drag.current) return;
-    onChange(widthForDrag(drag.current.width, drag.current.x, event.clientX, windowWidth()));
+    const next = widthForDrag(drag.current.width, drag.current.x, event.clientX, windowWidth());
+    drag.current.last = next;
+    onChange(next, false);
   }
   function endDrag(event: PointerEvent<HTMLDivElement>) {
+    const done = finishDrag(drag.current);
     drag.current = null;
-    event.currentTarget.releasePointerCapture?.(event.pointerId);
+    const el = event.currentTarget;
+    el.closest(".ronin-desktop")?.removeAttribute(RESIZING_ATTR);
+    if (el.hasPointerCapture?.(event.pointerId)) el.releasePointerCapture(event.pointerId);
+    if (done.commit !== null) onChange(done.commit, true);
   }
   return <div className="ronin-inspector-resizer" role="separator" aria-orientation="vertical" aria-label="Ancho del inspector"
     aria-valuenow={width} aria-valuemin={INSPECTOR_MIN_WIDTH} aria-valuemax={max} tabIndex={0}
     onKeyDown={onKeyDown} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={endDrag} onPointerCancel={endDrag}
-    onDoubleClick={onReset} />;
+    onLostPointerCapture={endDrag} onDoubleClick={onReset} />;
 }

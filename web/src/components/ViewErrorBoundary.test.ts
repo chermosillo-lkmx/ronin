@@ -25,7 +25,7 @@ test("pin: el shell de escritorio y el web envuelven cada región de vista en Vi
   const desktop = readFileSync(new URL("../DesktopApp.tsx", import.meta.url), "utf8");
   assert.match(desktop, /import \{ ViewErrorBoundary \} from "\.\/components\/ViewErrorBoundary"/);
   assert.match(desktop, /<main className="ronin-workspace"><ViewErrorBoundary key=\{view\} label="workspace">/);
-  assert.match(desktop, /<aside className="ronin-inspector" id="ronin-inspector" ref=\{inspectorRef\}><InspectorResizer [^>]*\/><ViewErrorBoundary key=\{view\} label="inspector">/);
+  assert.match(desktop, /<aside className="ronin-inspector" id="ronin-inspector" ref=\{inspectorRef\}><InspectorResizer [^>]*\/><div className="ronin-inspector-scroll"><ViewErrorBoundary key=\{view\} label="inspector">/);
   assert.match(desktop, /<aside className="ronin-context-list"><ViewErrorBoundary key=\{view\} label="contexto">/);
   const web = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
   assert.match(web, /<ViewErrorBoundary key=\{view\} label="vista">\{content\}<\/ViewErrorBoundary>/);
