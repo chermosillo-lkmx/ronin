@@ -254,3 +254,10 @@ test("gates: cancelGate y passGate codifican ruta y mandan confirm true", async 
     globalThis.fetch = originalFetch;
   }
 });
+
+test("api.ts: el doc comment de downloadRunReport va pegado a su función, no apilado sobre la constante", async () => {
+  const { readFileSync } = await import("node:fs");
+  const source = readFileSync(new URL("./api.ts", import.meta.url), "utf8");
+  assert.match(source, /\*\/\nexport const REPORT_URL_REVOKE_MS = \d+;\n\n\/\*\* Descarga el reporte HTML de una ejecución[^\n]*\*\/\nexport async function downloadRunReport/);
+  assert.doesNotMatch(source, /\*\/\n\/\*\*/, "sin doc comments apilados");
+});

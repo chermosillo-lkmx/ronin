@@ -787,10 +787,10 @@ export function attachmentFilename(header: string | null): string | null {
   return match ? match[1] : null;
 }
 
-/** Descarga el reporte HTML de una ejecución: fetch → Blob → `<a download>` (Electron muestra su diálogo de guardar). */
 /** Electron's save dialog reads the blob after `click()` returns: keep the URL alive a while. */
 export const REPORT_URL_REVOKE_MS = 5000;
 
+/** Descarga el reporte HTML de una ejecución: fetch → Blob → `<a download>` (Electron muestra su diálogo de guardar). */
 export async function downloadRunReport(session: string): Promise<void> {
   const response = await fetch(`/api/runs/${encodeURIComponent(session)}/report`);
   if (!response.ok) {

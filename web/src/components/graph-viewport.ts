@@ -49,6 +49,22 @@ export function initialViewport(content: { w: number; h: number }, frame: { w: n
   return { scale, tx: pad, ty: top + Math.max(0, (availH - content.h * scale) / 2) };
 }
 
+/** What the automatic fit remembers: whether the user zoomed/panned, and for which stage count. */
+export interface FitGuard { touched: boolean; count: number }
+
+/**
+ * Whether the automatic fit (mount, resize, stage-count change) may run. A new stage count re-arms
+ * it in the same step (clears `touched`), so the decision never depends on effect ordering; a zoom
+ * or pan after that change still wins over later resizes.
+ */
+export function shouldAutoFit(guard: FitGuard, count: number): boolean {
+  if (guard.count !== count) {
+    guard.count = count;
+    guard.touched = false;
+  }
+  return !guard.touched;
+}
+
 /** Width estimate of an 11 px monospace legend line (≈0.62 em per glyph, rounded up). */
 export function legendWidth(text: string): number {
   return Math.ceil([...text].length * 11 * 0.62);

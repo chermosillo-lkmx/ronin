@@ -110,3 +110,8 @@ test("B3 v2: la vista Harness del catálogo pinta filas y cobertura de gates", (
   assert.match(html, /data-coverage="1\/2"/);
   assert.doesNotMatch(controlButton(html, "plan", "verifyCmd"), /disabled=""/);
 });
+
+test("RunsPanel se remonta al cambiar de workflow: una exportación en curso no cruza a otro workflow", () => {
+  const source = readFileSync(new URL("./WorkflowWorkspace.tsx", import.meta.url), "utf8");
+  assert.match(source, /<RunsPanel key=\{current\.id\} workflowId=\{current\.id\} \/>/);
+});

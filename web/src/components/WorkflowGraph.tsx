@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { deriveGraph, type DraftGraphNode } from "./workflow-draft";
-import { CONTROLS_RESERVE, STEP, fitContentWidth, fitViewport, initialViewport, isPanTarget, legendWidth, panBy, wheelMode, zoomAt, type Viewport } from "./graph-viewport";
+import { CONTROLS_RESERVE, STEP, fitContentWidth, shouldAutoFit, type FitGuard, fitViewport, initialViewport, isPanTarget, legendWidth, panBy, wheelMode, zoomAt, type Viewport } from "./graph-viewport";
 import type { WfStage } from "../types";
 import { GAP_X, NODE_H, NODE_W, ROW_Y, VERIFY_ROW_Y } from "./workflow-layout";
 
@@ -8,14 +8,15 @@ const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayout
 const LEGEND_H = 28;
 const LEGEND_TEXT = "◆ gate: bloquea el avance si falla";
 
-function gateRetries(stage: WfStage | undefined): number {
+/** `maxRetries` cuenta intentos totales (el driver bloquea cuando `attempts >= maxRetries`), no reintentos. */
+function gateAttempts(stage: WfStage | undefined): number {
   return stage?.maxRetries ?? 2;
 }
 
 /** Room for the sub-label: starts at x=34 and keeps 10 px off the node's right edge. */
 const SUB_W = NODE_W - 34 - 10;
 
-/** Long sub-labels ("Ronin · gate · 2 reintentos") are squeezed into the node with SVG `textLength`. */
+/** Long sub-labels ("Ronin · gate · 2 intentos") are squeezed into the node with SVG `textLength`. */
 function squeeze(text: string): { textLength?: number; lengthAdjust?: "spacingAndGlyphs" } {
   return [...text].length * 10.5 * 0.62 > SUB_W ? { textLength: SUB_W, lengthAdjust: "spacingAndGlyphs" } : {};
 }
@@ -71,7 +72,7 @@ export function WorkflowGraph({
   const svgRef = useRef<SVGSVGElement>(null);
   const dragRef = useRef<{ id: number; x: number; y: number } | null>(null);
   // Once the user zooms or pans, resizes stop re-fitting until the stage count changes or they press "fit".
-  const touchedRef = useRef(false);
+  const fitGuardRef = useRef<FitGuard>({ touched: false, count: stages.length });
   const [viewport, setViewport] = useState<Viewport>({ scale: 1, tx: 0, ty: 0 });
   const [frame, setFrame] = useState<{ w: number; h: number } | null>(null);
   const [panning, setPanning] = useState(false);
@@ -87,12 +88,8 @@ export function WorkflowGraph({
     return () => observer.disconnect();
   }, []);
 
-  useEffect(() => {
-    touchedRef.current = false;
-  }, [stages.length]);
-
   useIsoLayoutEffect(() => {
-    if (!frame || frame.w <= 0 || frame.h <= 0 || touchedRef.current) return;
+    if (!frame || frame.w <= 0 || frame.h <= 0 || !shouldAutoFit(fitGuardRef.current, stages.length)) return;
     setViewport(initialViewport({ w: contentW, h: height }, frame, 24, CONTROLS_RESERVE));
   }, [frame, contentW, height, stages.length]);
 
@@ -107,11 +104,11 @@ export function WorkflowGraph({
       if (mode === "zoom") {
         event.preventDefault();
         const rect = svg.getBoundingClientRect();
-        touchedRef.current = true;
+        fitGuardRef.current.touched = true;
         setViewport((v) => zoomAt(v, Math.exp(-dy * 0.01), event.clientX - rect.left, event.clientY - rect.top));
       } else if (mode === "pan" && (dx !== 0 || dy !== 0)) {
         event.preventDefault();
-        touchedRef.current = true;
+        fitGuardRef.current.touched = true;
         setViewport((v) => panBy(v, -dx, -dy));
       }
     };
@@ -125,18 +122,18 @@ export function WorkflowGraph({
   };
   const zoomBy = (factor: number) => {
     const c = center();
-    touchedRef.current = true;
+    fitGuardRef.current.touched = true;
     setViewport((v) => zoomAt(v, factor, c.x, c.y));
   };
   const actualSize = () => {
     const c = center();
-    touchedRef.current = true;
+    fitGuardRef.current.touched = true;
     setViewport((v) => zoomAt(v, 1 / v.scale, c.x, c.y));
   };
   const fit = () => {
     const svg = svgRef.current;
     if (!svg) return;
-    touchedRef.current = false;
+    fitGuardRef.current.touched = false;
     setViewport(fitViewport({ w: contentW, h: height }, { w: svg.clientWidth, h: svg.clientHeight }, 24, CONTROLS_RESERVE));
   };
 
@@ -152,7 +149,7 @@ export function WorkflowGraph({
     const dx = event.clientX - drag.x;
     const dy = event.clientY - drag.y;
     dragRef.current = { id: drag.id, x: event.clientX, y: event.clientY };
-    touchedRef.current = true;
+    fitGuardRef.current.touched = true;
     setViewport((v) => panBy(v, dx, dy));
   };
   const endPan = (event: PointerEvent<SVGSVGElement>) => {
@@ -230,9 +227,10 @@ export function WorkflowGraph({
             .filter((n) => !n.key.startsWith("verify:"))
             .map((n, index) => {
               const stage = stages[index];
-              const retries = gateRetries(stage);
+              const attempts = gateAttempts(stage);
+              const attemptsText = `${attempts} ${attempts === 1 ? "intento" : "intentos"}`;
               const badge = n.gate ? { initial: "R", tone: "ronin" } : executorBadge(n);
-              const sub = n.gate ? `Ronin · gate · ${retries} ${retries === 1 ? "reintento" : "reintentos"}` : executorText(n);
+              const sub = n.gate ? `Ronin · gate · ${attemptsText}` : executorText(n);
               return (
               <g key={`${n.key}-${index}`} data-stage-key={n.key} className={`wf-graph-node${n.gate ? " wf-graph-node-gate" : ""}${n.role === "impl" ? " wf-graph-node-impl" : ""}${onStageClick ? " wf-graph-node-interactive" : ""}`} transform={`translate(${index * (NODE_W + GAP_X)}, ${ROW_Y})`} role={onStageClick ? "button" : undefined} tabIndex={onStageClick ? 0 : undefined} onClick={onStageClick ? () => onStageClick(index) : undefined} onKeyDown={onStageClick ? (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onStageClick(index); } } : undefined}>
                 <rect width={NODE_W} height={NODE_H} rx={8} />
@@ -247,7 +245,7 @@ export function WorkflowGraph({
                   {sub}
                 </text>
                 {n.gate && (
-                  <title>{`Gate de Ronin. Bloquea el avance si falla.${stage?.summary ? ` ${stage.summary}.` : ""} Reintenta hasta ${retries} ${retries === 1 ? "vez" : "veces"}; al agotar los reintentos pide intervención humana.`}</title>
+                  <title>{`Gate de Ronin. Bloquea el avance si falla.${stage?.summary ? ` ${stage.summary}.` : ""} Hasta ${attemptsText}; al agotarlos pide intervención humana.`}</title>
                 )}
               </g>
               );

@@ -56,6 +56,12 @@ test("WorkflowGraph usa las constantes de geometría compartidas", () => {
   assert.match(graphSource, /from "\.\/workflow-layout"/);
 });
 
+test("WorkflowGraph decide el ajuste automático en el mismo efecto de layout (sin reinicio en un efecto posterior)", () => {
+  const graphSource = readFileSync(new URL("./WorkflowGraph.tsx", import.meta.url), "utf8");
+  assert.match(graphSource, /shouldAutoFit\(fitGuardRef\.current, stages\.length\)/);
+  assert.doesNotMatch(graphSource, /useEffect\(\(\) => \{\s*touchedRef\.current = false;\s*\}, \[stages\.length\]\)/);
+});
+
 test("B3 v2: WorkflowGraph pinta dos nodos verify independientes", () => {
   const html = renderToString(createElement(WorkflowGraph, { stages: STAGES, verifyAfter: ["impl", "tests"] }));
   assert.match(html, /data-stage-key="verify:impl"/);
@@ -83,13 +89,14 @@ function nodeHtml(html: string, key: string): string {
   return html.slice(start, next === -1 ? undefined : next);
 }
 
-test("WorkflowGraph marca los gates: clase, título, reintentos y leyenda", () => {
+test("WorkflowGraph marca los gates: clase, título, intentos y leyenda", () => {
   const html = renderToString(createElement(WorkflowGraph, { stages: GATE_STAGES, verifyAfter: [] }));
   const gate = nodeHtml(html, "wcag");
   assert.match(gate, /^data-stage-key="wcag"[^>]*wf-graph-node-gate/);
   assert.match(gate, /class="ron-exec-graph-title"[^>]*>◆/);
-  assert.match(gate, /Ronin · gate · 2 reintentos/);
-  assert.match(gate, /<title>[^<]*Bloquea el avance si falla[^<]*Accesible[^<]*al agotar los reintentos pide intervención humana/);
+  assert.match(gate, /Ronin · gate · 2 intentos/);
+  assert.doesNotMatch(gate, /reintento/);
+  assert.match(gate, /<title>[^<]*Bloquea el avance si falla[^<]*Accesible[^<]*Hasta 2 intentos; al agotarlos pide intervención humana/);
   assert.match(gate, /ron-exec-badge-ronin/);
   const impl = nodeHtml(html, "impl");
   assert.match(impl, /codex/);
@@ -101,11 +108,12 @@ test("WorkflowGraph marca los gates: clase, título, reintentos y leyenda", () =
   assert.doesNotMatch(html, /aria-live/);
 });
 
-test("WorkflowGraph singulariza 1 reintento y usa 2 por omisión", () => {
+test("WorkflowGraph: maxRetries son intentos totales; singulariza 1 intento y usa 2 por omisión", () => {
   const one = renderToString(createElement(WorkflowGraph, { stages: [{ key: "g", label: "G", icon: "x", verifyCmd: "x", maxRetries: 1 }], verifyAfter: [] }));
-  assert.match(one, /Ronin · gate · 1 reintento</);
+  assert.match(one, /Ronin · gate · 1 intento</);
+  assert.match(one, /Hasta 1 intento;/);
   const def = renderToString(createElement(WorkflowGraph, { stages: [{ key: "g", label: "G", icon: "x", verifyCmd: "x" }], verifyAfter: [] }));
-  assert.match(def, /Ronin · gate · 2 reintentos</);
+  assert.match(def, /Ronin · gate · 2 intentos</);
 });
 
 test("T9: el subtítulo largo de un gate se comprime para no salirse del nodo; el corto no", () => {
@@ -116,6 +124,6 @@ test("T9: el subtítulo largo de un gate se comprime para no salirse del nodo; e
     ],
     verifyAfter: [],
   }));
-  assert.match(html, /<text[^>]*textLength="138"[^>]*lengthAdjust="spacingAndGlyphs"[^>]*>Ronin · gate · 2 reintentos<\/text>/);
+  assert.match(html, /<text[^>]*textLength="138"[^>]*lengthAdjust="spacingAndGlyphs"[^>]*>Ronin · gate · 2 intentos<\/text>/);
   assert.doesNotMatch(html, /textLength="[^"]*"[^>]*>codex<\/text>/);
 });

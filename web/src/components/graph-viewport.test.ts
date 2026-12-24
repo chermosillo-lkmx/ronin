@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { CONTROLS_RESERVE, READABLE_SCALE, initialViewport, MAX_SCALE, MIN_SCALE, STEP, clampScale, fitContentWidth, fitViewport, isPanTarget, legendWidth, panBy, wheelMode, zoomAt } from "./graph-viewport.js";
+import { CONTROLS_RESERVE, shouldAutoFit, READABLE_SCALE, initialViewport, MAX_SCALE, MIN_SCALE, STEP, clampScale, fitContentWidth, fitViewport, isPanTarget, legendWidth, panBy, wheelMode, zoomAt } from "./graph-viewport.js";
 
 test("constantes de zoom", () => {
   assert.equal(MIN_SCALE, 0.25);
@@ -88,4 +88,15 @@ test("R25: initialViewport con contenido más alto que el marco a 60 % lo pega a
   const v = initialViewport({ w: 3000, h: 2000 }, { w: 800, h: 400 }, 24, CONTROLS_RESERVE);
   assert.equal(v.scale, 0.6);
   assert.equal(v.ty, CONTROLS_RESERVE);
+});
+
+test("shouldAutoFit: un cambio en el número de etapas vuelve a ajustar aunque el usuario haya movido la vista", () => {
+  const guard = { touched: false, count: 3 };
+  assert.equal(shouldAutoFit(guard, 3), true);
+  guard.touched = true;
+  assert.equal(shouldAutoFit(guard, 3), false, "un resize no pisa el zoom del usuario");
+  assert.equal(shouldAutoFit(guard, 4), true, "otra cantidad de etapas reajusta en el mismo paso");
+  assert.deepEqual(guard, { touched: false, count: 4 });
+  guard.touched = true;
+  assert.equal(shouldAutoFit(guard, 4), false, "si el usuario toca después del cambio, se respeta");
 });
