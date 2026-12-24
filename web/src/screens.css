@@ -567,3 +567,16 @@
 .ron-perf-delta.good { color: var(--status-ok); }
 .ron-perf-delta.flat { color: var(--color-neutral-400); }
 .ron-perf-bad { color: var(--status-fail) !important; }
+
+.ron-cfg-contracts { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.ron-cfg-contracts .ron-cfg-model input { width: min(420px, 100%); }
+.ron-cfg-builder-status { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0; color: var(--color-neutral-400); font-size: 11px; }
+.ron-cfg-builder-status b { color: var(--color-text); }
+.ron-cfg-builder-status.failed b { color: var(--color-danger, var(--color-text)); }
+.ron-cfg-builder-status code { color: var(--color-neutral-600); font: 10.5px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.ron-cfg-api-repos { display: flex; flex-direction: column; gap: 6px; width: 100%; }
+.ron-cfg-api-repo { display: flex; align-items: center; gap: 8px; }
+.ron-cfg-api-repo input { height: 28px; box-sizing: border-box; padding: 0 8px; border: 1px solid var(--color-divider); border-radius: var(--radius-sm); color: var(--color-text); background: var(--color-bg); font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.ron-cfg-api-repo input:first-child { width: 220px; }
+.ron-cfg-api-repo input:nth-child(2) { flex: 1; min-width: 160px; max-width: 320px; }
+.ron-cfg-api-repo input:focus-visible { outline: 2px solid var(--color-focus, currentColor); outline-offset: 1px; }

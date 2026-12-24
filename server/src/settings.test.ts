@@ -217,3 +217,29 @@ test("saveEngine y saveAllowedRoots conservan mainHealth saneado", () => {
     assert.deepEqual(readMainHealthSettings(file, () => ["default"]), mainHealth);
   });
 });
+
+test("ajustes del backend builder: defaults, saneado de apiRepos y persistencia", async () => {
+  const { readBackendBuilderSettings, saveBackendBuilderSettings, DEFAULT_API_REPOS } = await import("./settings.js");
+  const base = mkdtempSync(join(tmpdir(), "cowork-bb-"));
+  const file = join(base, "settings.json");
+  try {
+    const d = readBackendBuilderSettings(file);
+    assert.match(d.backendBuilderDir, /code\/claude-cowork\/tools\/backend-builder$/);
+    assert.deepEqual(d.apiRepos.map((r) => r.repo), [...DEFAULT_API_REPOS]);
+    assert.ok(!d.apiRepos.some((r) => r.repo === "ant-liebre-data-extraction-contpaqi"));
+    assert.ok(d.apiRepos.every((r) => r.serviceUrl === undefined));
+
+    const saved = saveBackendBuilderSettings({
+      backendBuilderDir: "  /x/bb ",
+      apiRepos: [{ repo: " a ", serviceUrl: "http://127.0.0.1:3000/api" }, { repo: "a" }, { repo: "b", serviceUrl: "http://localhost:80" }, { repo: "  " }],
+    }, file);
+    assert.deepEqual(saved, { backendBuilderDir: "/x/bb", apiRepos: [{ repo: "a", serviceUrl: "http://127.0.0.1:3000/api" }, { repo: "b", serviceUrl: "http://localhost:80" }] });
+    assert.deepEqual(readBackendBuilderSettings(file), saved);
+
+    for (const bad of ["http://evil.com:3000", "https://127.0.0.1:3000", "http://127.0.0.1", "http://127.0.0.1:3000@evil.com", "ftp://localhost:1"]) {
+      assert.throws(() => saveBackendBuilderSettings({ apiRepos: [{ repo: "r", serviceUrl: bad }] }, file), (e: Error) => e.message.includes(bad));
+    }
+    assert.deepEqual(readBackendBuilderSettings(file), saved);
+    assert.deepEqual(readEngine(file), DEFAULT_ENGINE);
+  } finally { rmSync(base, { recursive: true, force: true }); }
+});

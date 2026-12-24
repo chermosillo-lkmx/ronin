@@ -1,4 +1,5 @@
 import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { dataPath } from "./data-dir.js";
 import { DEFAULT_ENGINE, sanitizeEngine, type EngineChoice } from "./engine-config.js";
@@ -157,7 +158,59 @@ export function readMainHealthSettings(
   };
 }
 
-interface StoredSettings { allowedRoots?: string[]; engine?: EngineChoice; gate?: Partial<GateSettings>; mainHealth?: Partial<MainHealthSettings>; }
+/** Repo cuyo contrato de API se define con el backend builder; `serviceUrl` es el servicio local para contrastar. */
+export interface ApiRepo { repo: string; serviceUrl?: string }
+export interface BackendBuilderSettings { backendBuilderDir: string; apiRepos: ApiRepo[] }
+
+export const DEFAULT_API_REPOS: readonly string[] = [
+  "ant-liebre-api",
+  "ant-liebre-api-private",
+  "ant-liebre-backoffice",
+  "ant-ms-cfdis",
+  "ant-ms-i18n",
+  "ant-ms-permissions",
+  "messaging-gateway",
+  "monorepo",
+];
+
+export function defaultBackendBuilderDir(): string {
+  return join(homedir(), "code/claude-cowork/tools/backend-builder");
+}
+
+/** Sólo servicios locales: `http://127.0.0.1:<puerto>` o `http://localhost:<puerto>` con ruta opcional. */
+export function isLocalServiceUrl(value: string): boolean {
+  if (!/^http:\/\/(127\.0\.0\.1|localhost):\d{1,5}(\/[^\s?#@\\]*)?$/.test(value)) return false;
+  try {
+    const url = new URL(value);
+    return (url.hostname === "127.0.0.1" || url.hostname === "localhost") && url.username === "" && Number(/:(\d+)/.exec(value)![1]) <= 65535;
+  } catch { return false; }
+}
+
+/** Limpia la lista; con `strict` un URL inválido lanza (la ruta responde 400), si no se descarta. */
+function sanitizeApiRepos(raw: unknown, strict: boolean): ApiRepo[] {
+  if (!Array.isArray(raw)) return [];
+  const out: ApiRepo[] = [];
+  const bad: string[] = [];
+  for (const item of raw) {
+    const repo = typeof item?.repo === "string" ? item.repo.trim() : "";
+    if (!repo || out.some((entry) => entry.repo === repo)) continue;
+    const url = typeof item?.serviceUrl === "string" ? item.serviceUrl.trim() : "";
+    if (url && !isLocalServiceUrl(url)) { bad.push(`${repo}: ${url}`); if (!strict) out.push({ repo }); continue; }
+    out.push(url ? { repo, serviceUrl: url } : { repo });
+  }
+  if (strict && bad.length) throw new Error(`URL de servicio inválida (sólo http://127.0.0.1:<puerto> o http://localhost:<puerto>): ${bad.join("; ")}`);
+  return out;
+}
+
+function sanitizeBackendBuilder(raw: any, strict: boolean): Partial<BackendBuilderSettings> {
+  const dir = typeof raw?.backendBuilderDir === "string" ? raw.backendBuilderDir.trim() : "";
+  return {
+    ...(dir ? { backendBuilderDir: dir } : {}),
+    ...(Array.isArray(raw?.apiRepos) ? { apiRepos: sanitizeApiRepos(raw.apiRepos, strict) } : {}),
+  };
+}
+
+interface StoredSettings { allowedRoots?: string[]; engine?: EngineChoice; gate?: Partial<GateSettings>; mainHealth?: Partial<MainHealthSettings>; backendBuilder?: Partial<BackendBuilderSettings>; }
 
 function sanitizeGate(raw: any): Partial<GateSettings> {
   const timeoutMin = boundedInt(raw?.timeoutMin, GATE_TIMEOUT_RANGE);
@@ -174,6 +227,7 @@ function load(file = SETTINGS_FILE): StoredSettings {
       ...(raw && typeof raw === "object" && "engine" in raw ? { engine: sanitizeEngine(raw.engine) } : {}),
       ...(raw?.gate && typeof raw.gate === "object" ? { gate: sanitizeGate(raw.gate) } : {}),
       ...(raw?.mainHealth && typeof raw.mainHealth === "object" ? { mainHealth: sanitizeMainHealth(raw.mainHealth) } : {}),
+      ...(raw?.backendBuilder && typeof raw.backendBuilder === "object" ? { backendBuilder: sanitizeBackendBuilder(raw.backendBuilder, false) } : {}),
     };
   } catch { return {}; }
 }
@@ -206,4 +260,25 @@ export function saveEngine(input: unknown, file = SETTINGS_FILE): EngineChoice {
   const engine = sanitizeEngine(input);
   writeFileSync(file, JSON.stringify({ ...load(file), engine }, null, 2) + "\n");
   return engine;
+}
+
+/** Carpeta del builder y repos de API; lo ausente o inválido cae al predeterminado. */
+export function readBackendBuilderSettings(file = SETTINGS_FILE): BackendBuilderSettings {
+  const stored = load(file).backendBuilder;
+  return {
+    backendBuilderDir: stored?.backendBuilderDir ?? defaultBackendBuilderDir(),
+    apiRepos: stored?.apiRepos ? stored.apiRepos.map((entry) => ({ ...entry })) : DEFAULT_API_REPOS.map((repo) => ({ repo })),
+  };
+}
+
+export function saveBackendBuilderSettings(input: unknown, file = SETTINGS_FILE): BackendBuilderSettings {
+  if (!input || typeof input !== "object") throw new Error("se esperaba { backendBuilderDir, apiRepos }");
+  const current = readBackendBuilderSettings(file);
+  const next = sanitizeBackendBuilder(input, true);
+  const backendBuilder: BackendBuilderSettings = {
+    backendBuilderDir: next.backendBuilderDir ?? current.backendBuilderDir,
+    apiRepos: next.apiRepos ?? current.apiRepos,
+  };
+  writeFileSync(file, JSON.stringify({ ...load(file), backendBuilder }, null, 2) + "\n");
+  return backendBuilder;
 }

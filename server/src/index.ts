@@ -51,7 +51,8 @@ import { createWorkflowCatalogItem, deleteWorkflowCatalogItem, findWorkflowCatal
 import { readPromptConfig, resetPromptTemplate, savePromptTemplate } from "./prompts.js";
 import { listRepos, readRepoConfig, resolveCwd, saveRepoConfig } from "./repos.js";
 import { getRepoGate, readRepoConfigFull, saveRepoOverrides } from "./repo-config.js";
-import { readEngine, readGateSettings, readMainHealthSettings, saveAllowedRoots, saveEngine } from "./settings.js";
+import { readBackendBuilderSettings, readEngine, readGateSettings, readMainHealthSettings, saveAllowedRoots, saveBackendBuilderSettings, saveEngine, type BackendBuilderSettings } from "./settings.js";
+import { createBuilderProbe, createBuilderSupervisor, type BuilderStatus, type BuilderSupervisor } from "./backend-builder/supervisor.js";
 import { engineInvocation, type EngineChoice } from "./engine-config.js";
 import { trustedRoots } from "./repo-roots.js";
 import { ensureCapabilityToken, readCapabilityToken, requireCapability } from "./capability.js";
@@ -142,6 +143,11 @@ export interface CreateAppOptions {
   engine?: {
     read: () => EngineChoice;
     save: (input: unknown) => EngineChoice;
+  };
+  /** Costura de ajustes del backend builder para pruebas HTTP sin escribir settings.json. */
+  backendBuilder?: {
+    read: () => BackendBuilderSettings;
+    save: (input: unknown) => BackendBuilderSettings;
   };
   /** Ejecutable de fondo inyectable: evita arrancar un CLI real en pruebas. */
   runClaudeP?: typeof runClaudeP;
@@ -350,6 +356,8 @@ export function createApp(options: CreateAppOptions = {}): express.Express {
 const app = express();
 const verifyGate = options.verifyGate ?? VERIFY_GATE;
 const engineApi = options.engine ?? { read: readEngine, save: saveEngine };
+const backendBuilderApi = options.backendBuilder ?? { read: readBackendBuilderSettings, save: saveBackendBuilderSettings };
+app.locals.backendBuilderSettings = backendBuilderApi.read;
 const runBackgroundClaude = runConfiguredClaude(engineApi.read, options.runClaudeP);
 const harness = options.harness ?? createTestHarnessService({ store: createHarnessStore() });
 const catalogDirectory = options.catalogDirectory ?? options.insights?.catalogDirectory;
@@ -679,6 +687,23 @@ app.get("/api/engine", (_req, res) => {
 });
 app.put("/api/engine", (req, res) => {
   res.json({ engine: engineApi.save(req.body?.engine) });
+});
+
+app.get("/api/backend-builder/settings", (_req, res) => {
+  res.json(backendBuilderApi.read());
+});
+app.put("/api/backend-builder/settings", (req, res) => {
+  try {
+    res.json(backendBuilderApi.save(req.body));
+  } catch (error) {
+    res.status(400).json({ error: (error as Error).message });
+  }
+});
+app.get("/api/backend-builder/status", (_req, res) => {
+  const supervisor = app.locals.builderSupervisor as BuilderSupervisor | undefined;
+  const dir = backendBuilderApi.read().backendBuilderDir;
+  const status: BuilderStatus = supervisor?.status() ?? { state: "stopped", dir, hint: `Arráncalo a mano: cd ${dir} && python3 server.py` };
+  res.json(status);
 });
 
 // Read / edit a repo's workflow override + vars + startCommand (data/repo-config.json)
@@ -1472,6 +1497,17 @@ async function startDefaultBackground(app: express.Express): Promise<Cleanup> {
         verifyDriver.stop();
         app.locals.gatePanel = null;
       });
+    }
+    if (process.env.COWORK_BACKEND_BUILDER !== "0") {
+      const readSettings = app.locals.backendBuilderSettings as (() => BackendBuilderSettings) | undefined ?? readBackendBuilderSettings;
+      const { backendBuilderDir } = readSettings();
+      const builderSupervisor = createBuilderSupervisor({ dir: backendBuilderDir, probe: createBuilderProbe(backendBuilderDir) });
+      app.locals.builderSupervisor = builderSupervisor;
+      cleanups.push(() => {
+        builderSupervisor.stop();
+        app.locals.builderSupervisor = undefined;
+      });
+      void builderSupervisor.start().catch((error) => console.warn(`[backend-builder] ${(error as Error).message}`));
     }
     // El barrido sirve a la memoria y al triaje de skills: corre si cualquiera de los dos está activo.
     if (MEMORY || LEARNED_SKILLS) {

@@ -1,7 +1,7 @@
 import type { PerfBucket, PerfReport } from "./components/perf/model";
 import type { GatesSnapshot, RunSummary, TelegramRepoRow, TelegramStatus } from "./types";
 import type { SkillDistillState, SkillLearningView, SkillProposalAction, SkillProposalDetail, SkillProposalSummary, SkillResolution } from "./types";
-import type { DistillState, EngineChoice, KnowledgeBaseGeneration, KnowledgeBaseInfo, MemoryAction, MemoryKind, RepoMemoryView, TestCasesFile, TestMatrixRow, TestRepoConfig, TestRun, TestSelection, TestStartResult, TestSuite, PreflightCheck, PromptTemplate, RepoOverrideConfig, ReportMeta, ReposConfig, SessionCleanupReport, SessionPresentation, SkillDocument, SkillRef, SkillSummary, TmuxInventoryResult, TmuxSessionInfo, ProposalStatus, TrustedRoots, WorkflowAnalysis, WorkflowCatalog, WorkflowCatalogItem, WorkflowConfig, WorkflowProposal } from "./types";
+import type { BackendBuilderSettings, BuilderStatus, DistillState, EngineChoice, KnowledgeBaseGeneration, KnowledgeBaseInfo, MemoryAction, MemoryKind, RepoMemoryView, TestCasesFile, TestMatrixRow, TestRepoConfig, TestRun, TestSelection, TestStartResult, TestSuite, PreflightCheck, PromptTemplate, RepoOverrideConfig, ReportMeta, ReposConfig, SessionCleanupReport, SessionPresentation, SkillDocument, SkillRef, SkillSummary, TmuxInventoryResult, TmuxSessionInfo, ProposalStatus, TrustedRoots, WorkflowAnalysis, WorkflowCatalog, WorkflowCatalogItem, WorkflowConfig, WorkflowProposal } from "./types";
 
 /** Carries the server's {path, code} (T11/T13) so a save failure can be shown per-field, or as
  *  a clear "someone is mid-flight on this stage" message (STAGE_IN_FLIGHT, T13), not just text. */
@@ -358,6 +358,27 @@ export async function saveEngine(engine: EngineChoice): Promise<EngineChoice> {
     throw new Error(e.error || "no se pudo guardar el motor");
   }
   return ((await r.json()) as { engine: EngineChoice }).engine;
+}
+
+export async function getBackendBuilderSettings(): Promise<BackendBuilderSettings | null> {
+  const r = await fetch("/api/backend-builder/settings");
+  return r.ok ? r.json() : null;
+}
+
+export async function saveBackendBuilderSettings(settings: BackendBuilderSettings): Promise<BackendBuilderSettings> {
+  const r = await fetch("/api/backend-builder/settings", {
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(settings),
+  });
+  if (!r.ok) {
+    const e = await r.json().catch(() => ({}));
+    throw new Error(e.error || "no se pudieron guardar los ajustes del builder");
+  }
+  return r.json();
+}
+
+export async function getBuilderStatus(): Promise<BuilderStatus | null> {
+  const r = await fetch("/api/backend-builder/status");
+  return r.ok ? r.json() : null;
 }
 
 // ---- Telegram: los textos de error del server son fijos y en español; se muestran tal cual ----

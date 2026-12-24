@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
-import { generateRepoKnowledgeBase, getEngine, getPreflight, getRepoConfig, getRepoKnowledgeBase, getRepoKnowledgeBaseGeneration, getRepoMemory, getReposConfig, saveEngine, saveRepoKnowledgeBasePath, saveReposConfig, zipRepoKnowledgeBase } from "../api";
+import { generateRepoKnowledgeBase, getBackendBuilderSettings, getBuilderStatus, getEngine, getPreflight, getRepoConfig, getRepoKnowledgeBase, getRepoKnowledgeBaseGeneration, getRepoMemory, getReposConfig, saveBackendBuilderSettings, saveEngine, saveRepoKnowledgeBasePath, saveReposConfig, zipRepoKnowledgeBase } from "../api";
 import { RepoMemoryDetails } from "../components/RepoMemory";
 import { RepoSkillLearningToggle } from "../components/RepoSkillLearning";
 import { useRoninTheme, type RoninTheme } from "../ronin-theme";
-import type { EngineChoice, EngineTool, KnowledgeBaseGeneration, KnowledgeBaseInfo, PreflightCheck, RepoMemoryView, RepoOverrideConfig, ReposConfig, SkillLearningView } from "../types";
+import type { BackendBuilderSettings, BuilderStatus, EngineChoice, EngineTool, KnowledgeBaseGeneration, KnowledgeBaseInfo, PreflightCheck, RepoMemoryView, RepoOverrideConfig, ReposConfig, SkillLearningView } from "../types";
 
 const TOOLS: Array<{ tool: EngineTool; letter: string }> = [
   { tool: "claude", letter: "C" }, { tool: "codex", letter: "X" }, { tool: "agy", letter: "A" },
@@ -17,12 +17,24 @@ export interface SettingsScreenData {
   memories?: Record<string, RepoMemoryView>;
   /** Sólo para pruebas SSR; sin esto cada interruptor se carga solo. */
   skillLearning?: Record<string, SkillLearningView>;
+  /** Contratos API: carpeta del builder, repos y estado del supervisor. */
+  backendBuilder?: BackendBuilderSettings;
+  builderStatus?: BuilderStatus | null;
 }
 
 type Editor = { mode: "new" | "edit"; key: string; path: string; kbPath: string; scan: KnowledgeBaseInfo | null; creating: boolean };
 
 const EMPTY_REPOS: ReposConfig = { defaultPath: "", repos: [] };
 const EMPTY_ENGINE: EngineChoice = { tool: "claude" };
+const EMPTY_BUILDER: BackendBuilderSettings = { backendBuilderDir: "", apiRepos: [] };
+
+const BUILDER_STATE_LABEL: Record<BuilderStatus["state"], string> = {
+  "running-own": "En marcha (lo arrancó Ronin)",
+  "running-external": "En marcha (arrancado a mano)",
+  starting: "Arrancando…",
+  failed: "No está corriendo",
+  stopped: "Detenido",
+};
 
 function bytes(value: number): string {
   if (value < 1024) return `${value} B`;
@@ -46,6 +58,8 @@ export function SettingsScreen({ initial }: { initial?: SettingsScreenData }) {
   const [knowledgeBases, setKnowledgeBases] = useState(initial?.knowledgeBases ?? {});
   const [generations, setGenerations] = useState<Record<string, KnowledgeBaseGeneration | null>>({});
   const [memories, setMemories] = useState<Record<string, RepoMemoryView | null>>(initial?.memories ?? {});
+  const [builder, setBuilder] = useState(initial?.backendBuilder ?? EMPTY_BUILDER);
+  const [builderStatus, setBuilderStatus] = useState<BuilderStatus | null>(initial?.builderStatus ?? null);
   const [note, setNote] = useState("");
   const [editor, setEditor] = useState<Editor | null>(null);
 
@@ -57,7 +71,9 @@ export function SettingsScreen({ initial }: { initial?: SettingsScreenData }) {
     return kb;
   };
   const load = async () => {
-    const [repoConfig, currentEngine, preflight] = await Promise.all([getReposConfig(), getEngine(), getPreflight()]);
+    const [repoConfig, currentEngine, preflight, builderSettings, status] = await Promise.all([getReposConfig(), getEngine(), getPreflight(), getBackendBuilderSettings().catch(() => null), getBuilderStatus().catch(() => null)]);
+    if (builderSettings) setBuilder(builderSettings);
+    setBuilderStatus(status);
     if (repoConfig) {
       setRepos(repoConfig);
       await Promise.all(repoConfig.repos.map((repo) => loadKb(repo.key)));
@@ -97,6 +113,15 @@ export function SettingsScreen({ initial }: { initial?: SettingsScreenData }) {
       setEngine(saved); setNote("Modelo guardado.");
     } catch (error) { setNote((error as Error).message); }
   };
+  const saveBuilder = async (next: BackendBuilderSettings) => {
+    try {
+      const saved = await saveBackendBuilderSettings(next);
+      setBuilder(saved); setNote("Contratos API guardados.");
+      void getBuilderStatus().then(setBuilderStatus).catch(() => undefined);
+    } catch (error) { setNote((error as Error).message); }
+  };
+  const editRepo = (index: number, patch: Partial<BackendBuilderSettings["apiRepos"][number]>) =>
+    setBuilder((current) => ({ ...current, apiRepos: current.apiRepos.map((entry, i) => i === index ? { ...entry, ...patch } : entry) }));
   const share = async (repo: string) => {
     try { const result = await zipRepoKnowledgeBase(repo); setNote(`Archivo compartido: ${result.file}`); }
     catch (error) { setNote((error as Error).message); }
@@ -141,7 +166,7 @@ export function SettingsScreen({ initial }: { initial?: SettingsScreenData }) {
   return <section className="ron-cfg"><header className="ronin-view-header"><div><h1>Configuración</h1><p>Los cambios se guardan al salir de cada campo.</p></div></header><div className="ron-cfg-body">
     <ThemeSection />
     <section className="ron-cfg-section"><div className="ron-cfg-heading"><h2>Motor de Ronin</h2><span>Quién redacta los reportes y analiza tus flujos. No es lo que corre en tus sesiones.</span></div><div className="ron-cfg-engines">{toolStates.map(({ tool, letter, check, installed }) => <button key={tool} type="button" aria-label={`Elegir ${tool}`} className={`ron-cfg-engine ${engine.tool === tool ? "selected" : ""} ${!installed ? "unavailable" : ""}`} disabled={!installed} onClick={() => void chooseTool(tool)}><span><b className={`ron-cfg-tool ${tool}`}>{letter}</b><strong>{tool}</strong><em>{!installed ? "no instalado" : engine.tool === tool ? "en uso" : "instalado"}</em></span><code>{checkPath(check)}</code></button>)}</div><label className="ron-cfg-model">Modelo<input disabled={!currentToolInstalled} value={engine.model ?? ""} placeholder="predeterminado" onChange={(event) => setEngine({ ...engine, model: event.target.value })} onBlur={() => void saveModel()} /><small>Vacío = el modelo por defecto de la herramienta.</small></label></section>
-    <section className="ron-cfg-section ron-cfg-repos"><div className="ron-cfg-heading"><h2>Repositorios</h2><span>Dónde arranca cada sesión y dónde vive su knowledge base.</span><button className="n-btn n-btn-primary" onClick={() => void openEditor("new")}>＋ Agregar repositorio</button></div><div className="ron-cfg-repo-list">{repos.repos.map((repo) => { const kb = knowledgeBases[repo.key]; const generation = generations[repo.key]; const running = generation?.status === "running"; return <article className="ron-cfg-repo" key={repo.key}><div><code>{repo.key}</code><small>{repo.path}</small></div><div className={`ron-cfg-kb ${kb?.exists ? "ok" : "missing"}`}><i /><span><code>{kb?.exists ? `${kb.relativePath}/` : "Sin knowledge base"}</code><small>{kb?.exists ? `${kb.files} archivos · ${bytes(kb.bytes)}` : generation?.status === "failed" ? generation.error || generation.output || "La creación falló" : kb?.candidates?.length ? `Encontré posibles carpetas: ${kb.candidates.join(", ")}` : "No se encontró ninguna carpeta conocida"}</small></span></div><div className="ron-cfg-actions">{kb?.exists ? <button className="n-btn n-btn-primary" onClick={() => void share(repo.key)}>Compartir zip</button> : <button className="n-btn n-btn-secondary ron-cfg-create" disabled={running} onClick={() => void create(repo.key)}>{running ? "Creando…" : "Crear"}</button>}<button className="n-btn n-btn-secondary" onClick={() => void openEditor("edit", repo)}>Editar</button></div><RepoMemoryDetails repo={repo.key} view={memories[repo.key]} onChange={(view) => setMemories((current) => ({ ...current, [repo.key]: view }))} /><RepoSkillLearningToggle repo={repo.key} initial={initial?.skillLearning?.[repo.key]} /></article>; })}</div><p className="ron-cfg-info">Varios repositorios pueden apuntar a la misma carpeta: es normal en un monorepo y cada uno conserva su propia knowledge base.</p></section>{note && <p className="ron-cfg-note" role="status">{note}</p>}</div>
+    <section className="ron-cfg-section ron-cfg-repos"><div className="ron-cfg-heading"><h2>Repositorios</h2><span>Dónde arranca cada sesión y dónde vive su knowledge base.</span><button className="n-btn n-btn-primary" onClick={() => void openEditor("new")}>＋ Agregar repositorio</button></div><div className="ron-cfg-repo-list">{repos.repos.map((repo) => { const kb = knowledgeBases[repo.key]; const generation = generations[repo.key]; const running = generation?.status === "running"; return <article className="ron-cfg-repo" key={repo.key}><div><code>{repo.key}</code><small>{repo.path}</small></div><div className={`ron-cfg-kb ${kb?.exists ? "ok" : "missing"}`}><i /><span><code>{kb?.exists ? `${kb.relativePath}/` : "Sin knowledge base"}</code><small>{kb?.exists ? `${kb.files} archivos · ${bytes(kb.bytes)}` : generation?.status === "failed" ? generation.error || generation.output || "La creación falló" : kb?.candidates?.length ? `Encontré posibles carpetas: ${kb.candidates.join(", ")}` : "No se encontró ninguna carpeta conocida"}</small></span></div><div className="ron-cfg-actions">{kb?.exists ? <button className="n-btn n-btn-primary" onClick={() => void share(repo.key)}>Compartir zip</button> : <button className="n-btn n-btn-secondary ron-cfg-create" disabled={running} onClick={() => void create(repo.key)}>{running ? "Creando…" : "Crear"}</button>}<button className="n-btn n-btn-secondary" onClick={() => void openEditor("edit", repo)}>Editar</button></div><RepoMemoryDetails repo={repo.key} view={memories[repo.key]} onChange={(view) => setMemories((current) => ({ ...current, [repo.key]: view }))} /><RepoSkillLearningToggle repo={repo.key} initial={initial?.skillLearning?.[repo.key]} /></article>; })}</div><p className="ron-cfg-info">Varios repositorios pueden apuntar a la misma carpeta: es normal en un monorepo y cada uno conserva su propia knowledge base.</p></section><section className="ron-cfg-section ron-cfg-contracts"><div className="ron-cfg-heading"><h2>Contratos API</h2><span>Dónde vive el backend builder y qué repos definen su API antes de implementar.</span></div><label className="ron-cfg-model">Carpeta del builder<input aria-label="Carpeta del builder" value={builder.backendBuilderDir} placeholder="~/code/claude-cowork/tools/backend-builder" onChange={(event) => setBuilder({ ...builder, backendBuilderDir: event.target.value })} onBlur={() => void saveBuilder(builder)} /></label>{builderStatus && <p className={`ron-cfg-builder-status ${builderStatus.state}`} role="status"><b>{BUILDER_STATE_LABEL[builderStatus.state]}</b>{builderStatus.error && <span>{builderStatus.error}</span>}{(builderStatus.state === "failed" || builderStatus.state === "stopped") && <code>{builderStatus.hint}</code>}</p>}<div className="ron-cfg-api-repos" role="group" aria-label="Repos de API">{builder.apiRepos.map((entry, index) => <div className="ron-cfg-api-repo" key={index}><input aria-label={`Repositorio ${index + 1}`} value={entry.repo} onChange={(event) => editRepo(index, { repo: event.target.value })} onBlur={() => void saveBuilder(builder)} /><input aria-label={`URL del servicio local de ${entry.repo || `repositorio ${index + 1}`}`} value={entry.serviceUrl ?? ""} placeholder="http://127.0.0.1:3000" onChange={(event) => editRepo(index, { serviceUrl: event.target.value })} onBlur={() => void saveBuilder(builder)} /><button type="button" className="ronin-icon-button" aria-label={`Quitar ${entry.repo || `repositorio ${index + 1}`}`} onClick={() => void saveBuilder({ ...builder, apiRepos: builder.apiRepos.filter((_, i) => i !== index) })}>×</button></div>)}</div><button type="button" className="n-btn n-btn-secondary" onClick={() => setBuilder({ ...builder, apiRepos: [...builder.apiRepos, { repo: "" }] })}>＋ Agregar repo</button><p className="ron-cfg-info">Sólo se aceptan servicios locales (127.0.0.1 o localhost con puerto). Un repo sin URL se define igual, pero no se contrasta con el servicio.</p></section>{note && <p className="ron-cfg-note" role="status">{note}</p>}</div>
     {editor && <RepoEditor editor={editor} onChange={setEditor} onScan={scanEditor} onClose={() => setEditor(null)} onSave={saveEditor} />}
   </section>;
 }

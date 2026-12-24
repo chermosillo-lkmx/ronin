@@ -1405,6 +1405,31 @@ test("GET/PUT /api/engine devuelve y guarda el motor con capability", async () =
   );
 });
 
+test("GET/PUT /api/backend-builder/settings y GET status; URL inválida → 400", async () => {
+  const token = ensureCapabilityToken();
+  let stored = { backendBuilderDir: "/bb", apiRepos: [{ repo: "a" }] };
+  const app = createApp({ backendBuilder: {
+    read: () => stored,
+    save: (input) => {
+      const url = (input as any)?.apiRepos?.[0]?.serviceUrl;
+      if (url === "http://evil.com:1") throw new Error("URL de servicio inválida: a: http://evil.com:1");
+      stored = input as typeof stored;
+      return stored;
+    },
+  } });
+  assert.deepEqual(await invokeGet(app, "/api/backend-builder/settings"), { status: 200, body: stored });
+  const headers = { "x-ronin-capability": token };
+  assert.equal((await invokeRequest(app, "PUT", "/api/backend-builder/settings", { headers, body: { backendBuilderDir: "/z", apiRepos: [{ repo: "b" }] } })).status, 200);
+  assert.deepEqual(stored, { backendBuilderDir: "/z", apiRepos: [{ repo: "b" }] });
+  const bad = await invokeRequest(app, "PUT", "/api/backend-builder/settings", { headers, body: { apiRepos: [{ repo: "a", serviceUrl: "http://evil.com:1" }] } });
+  assert.equal(bad.status, 400);
+  assert.match((bad.body as any).error, /evil\.com/);
+  const status = await invokeGet(app, "/api/backend-builder/status");
+  assert.equal(status.status, 200);
+  assert.equal((status.body as any).state, "stopped");
+  assert.match((status.body as any).hint, /^Arráncalo a mano: cd \/z && python3 server\.py$/);
+});
+
 test("runConfiguredClaude pasa el comando y args del motor al ejecutor inyectado", async () => {
   let received: { timeoutMs?: number; maxBytes?: number; command?: string; args?: string[] } | undefined;
   const runClaude = runConfiguredClaude(

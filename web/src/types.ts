@@ -118,6 +118,16 @@ export interface EngineChoice {
   model?: string;
 }
 
+/** Repo cuyo contrato de API se define con el backend builder; `serviceUrl` apunta al servicio local. */
+export interface ApiRepo { repo: string; serviceUrl?: string }
+export interface BackendBuilderSettings { backendBuilderDir: string; apiRepos: ApiRepo[] }
+export interface BuilderStatus {
+  state: "running-own" | "running-external" | "starting" | "failed" | "stopped";
+  dir: string;
+  error?: string;
+  hint: string;
+}
+
 export interface KnowledgeBaseInfo {
   exists: boolean;
   /** Ruta relativa elegida o detectada; vacía cuando no hay KB. */

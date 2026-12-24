@@ -80,3 +80,20 @@ test("SettingsScreen ofrece el tema EVA y marca Nocturne mientras está apagado"
   assert.match(html, /role="radio" aria-checked="true"[^>]*>Nocturne</);
   assert.match(html, /role="radio" aria-checked="false"[^>]*>EVA · MAGI</);
 });
+
+test("SettingsScreen muestra la sección Contratos API con carpeta del builder, repos y URL del servicio", () => {
+  const html = renderToString(createElement(SettingsScreen, { initial: {
+    ...FIXTURE,
+    backendBuilder: { backendBuilderDir: "/code/bb", apiRepos: [{ repo: "ant-liebre-api", serviceUrl: "http://127.0.0.1:3000" }, { repo: "monorepo" }] },
+    builderStatus: { state: "failed", dir: "/code/bb", error: "python3 no está en el PATH", hint: "Arráncalo a mano: cd /code/bb && python3 server.py" },
+  } }));
+
+  assert.match(html, /Contratos API/);
+  assert.match(html, /aria-label="Carpeta del builder"[^>]*value="\/code\/bb"/);
+  assert.match(html, /value="ant-liebre-api"/);
+  assert.match(html, /aria-label="URL del servicio local de ant-liebre-api"[^>]*value="http:\/\/127\.0\.0\.1:3000"/);
+  assert.match(html, /URL del servicio local de monorepo/);
+  assert.match(html, /python3 no está en el PATH/);
+  assert.match(html, /Arráncalo a mano: cd \/code\/bb &amp;&amp; python3 server\.py/);
+  assert.doesNotMatch(html, /style=/);
+});
