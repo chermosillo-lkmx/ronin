@@ -1,0 +1,189 @@
+#!/usr/bin/env python3
+"""CLI of the backend builder. The agent of a Ronin session uses it to publish endpoints and to read the feedback of César.
+
+  epv module-put <file.json>                    Create or change a module (id, title, summary, notes).
+  epv endpoint-put <module> <file.json> [--note TEXT] [--translation]
+                                                Add or change endpoints. The file holds one endpoint or a list.
+                                                An endpoint with "change": "change" carries "current": how it is
+                                                today, in the same format (the naming rules do not apply to it).
+  epv endpoint-remove <module> <endpoint> --note TEXT
+  epv reply <module> <endpoint|-> TEXT          Answer a comment. Use '-' for the module thread.
+  epv status [module]                           Show the state of the review.
+  epv pending <module>                          Show the feedback that has no answer.
+  epv wait <module> [--timeout SECONDS]         Stop until David gives feedback or validates the module.
+  epv tables [name ...]                         List the tables of the SQL file, or show the columns of some.
+  epv export <module>                           Write the approved definition for OpsApi.
+  epv mark-sent <module>                        Record that the module went to OpsApi.
+"""
+
+import argparse
+import json
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import store  # noqa: E402
+
+
+def show(value) -> None:
+    print(json.dumps(value, ensure_ascii=False, indent=2))
+
+
+def load(path: str):
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def warn_missing_current(module_id: str, specs: list) -> None:
+    """An endpoint with change "change" must carry `current` (how it is today). Warn when it has none."""
+    saved = {e["id"]: e for e in store.get_module(module_id)["endpoints"]}
+    for spec in specs:
+        endpoint = saved.get(spec.get("id")) if isinstance(spec, dict) else None
+        if endpoint and endpoint["spec"].get("change") == "change" and not endpoint.get("current"):
+            print(f"warning: {endpoint['id']}: {store.MISSING_CURRENT}")
+
+
+def cmd_status(args) -> None:
+    if not args.module:
+        for module in store.list_modules():
+            c = module["counts"]
+            print(f"{module['id']:<28} {module['status']:<14} approved {c['approved']}/{c['total']}")
+        return
+    module = store.get_module(args.module)
+    c = module["counts"]
+    print(f"{module['id']}: {module['status']}, approved {c['approved']}/{c['total']}")
+    for endpoint in module["endpoints"]:
+        spec = endpoint["spec"]
+        other = f"  [{spec['owner_module']}]" if spec.get("owner_module") else ""
+        print(
+            f"  {endpoint['status']:<18} r{endpoint['revision']:<3} {endpoint['id']:<34} "
+            f"{spec['method']:<6} {spec['path']}{other}"
+        )
+
+
+def cmd_wait(args) -> None:
+    """Stop until the analyst has something to do, then print it.
+
+    It waits until the file is quiet for some seconds, because David can send more than one comment.
+    """
+    path = store.module_path(args.module)
+    deadline = time.time() + args.timeout
+    while time.time() < deadline:
+        state = store.pending(args.module)
+        if state["pending"] or state["status"] in ("validated", "sent_to_build"):
+            if time.time() - path.stat().st_mtime >= args.quiet:
+                show(state)
+                return
+        time.sleep(2)
+    print(json.dumps({"module": args.module, "timeout": True, **store.pending(args.module)}, indent=2))
+
+
+def cmd_tables(args) -> None:
+    if not args.names:
+        print(" ".join(sorted(store.tables())))
+        return
+    for name, table in store.get_tables(args.names).items():
+        if table is None:
+            print(f"{name}: not in the SQL file")
+            continue
+        print(f"{name}")
+        for column in table["columns"]:
+            target = f" -> {column['references']}" if column["references"] else ""
+            print(f"  {column['name']:<34} {column['definition']}{target}  -- {column['comment']}")
+        for constraint in table["constraints"]:
+            print(f"  {constraint}")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p = sub.add_parser("module-put")
+    p.add_argument("file")
+    p = sub.add_parser("endpoint-put")
+    p.add_argument("module")
+    p.add_argument("file")
+    p.add_argument("--note", default="")
+    p.add_argument("--translation", action="store_true",
+                   help="only the text changes (a translation): the revision and the approval stay")
+    p = sub.add_parser("endpoint-remove")
+    p.add_argument("module")
+    p.add_argument("endpoint")
+    p.add_argument("--note", required=True)
+    p = sub.add_parser("table-draft", help="print a first version of tables to review, from the local database")
+    p.add_argument("names", nargs="+")
+    p = sub.add_parser("table-put", help="publish tables to review (a JSON object or a list)")
+    p.add_argument("module")
+    p.add_argument("file")
+    p.add_argument("--note", default="")
+    p.add_argument("--translation", action="store_true",
+                   help="only the text changes (a translation): the revision and the approval stay")
+    p = sub.add_parser("table-remove")
+    p.add_argument("module")
+    p.add_argument("name")
+    p.add_argument("--note", required=True)
+    p = sub.add_parser("reply")
+    p.add_argument("module")
+    p.add_argument("endpoint")
+    p.add_argument("text")
+    p = sub.add_parser("status")
+    p.add_argument("module", nargs="?")
+    p = sub.add_parser("pending")
+    p.add_argument("module")
+    p = sub.add_parser("wait")
+    p.add_argument("module")
+    p.add_argument("--timeout", type=int, default=3300)
+    p.add_argument("--quiet", type=int, default=20, help="seconds without a change before it answers")
+    p = sub.add_parser("tables")
+    p.add_argument("names", nargs="*")
+    p = sub.add_parser("export")
+    p.add_argument("module")
+    p = sub.add_parser("mark-sent")
+    p.add_argument("module")
+
+    args = parser.parse_args()
+    try:
+        if args.command == "module-put":
+            module = store.put_module(load(args.file))
+            print(f"module {module['id']} saved")
+        elif args.command == "endpoint-put":
+            data = load(args.file)
+            specs = data if isinstance(data, list) else [data]
+            for message in store.put_endpoints(args.module, specs, args.note, args.translation):
+                print(message)
+            warn_missing_current(args.module, specs)
+        elif args.command == "endpoint-remove":
+            store.remove_endpoint(args.module, args.endpoint, args.note)
+            print(f"removed {args.endpoint}")
+        elif args.command == "table-draft":
+            drafts = [store.table_draft(name) for name in args.names]
+            print(json.dumps(drafts if len(drafts) > 1 else drafts[0], ensure_ascii=False, indent=2))
+        elif args.command == "table-put":
+            data = load(args.file)
+            for message in store.put_tables(args.module, data if isinstance(data, list) else [data], args.note, args.translation):
+                print(message)
+        elif args.command == "table-remove":
+            store.remove_table(args.module, args.name, args.note)
+            print(f"removed table {args.name}")
+        elif args.command == "reply":
+            store.reply(args.module, args.endpoint, args.text)
+            print("answer saved")
+        elif args.command == "status":
+            cmd_status(args)
+        elif args.command == "pending":
+            show(store.pending(args.module))
+        elif args.command == "wait":
+            cmd_wait(args)
+        elif args.command == "tables":
+            cmd_tables(args)
+        elif args.command == "export":
+            print(store.export(args.module))
+        elif args.command == "mark-sent":
+            store.mark_sent(args.module)
+            print(f"module {args.module} recorded as sent to build")
+    except store.StoreError as error:
+        sys.exit(f"error: {error}")
+
+
+if __name__ == "__main__":
+    main()

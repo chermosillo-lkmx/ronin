@@ -37,3 +37,7 @@ reports/
 # evidencia de ciclos: nunca se versiona
 EVIDENCIA-*.md
 __pycache__/
+
+# backend builder: datos reales del operador y bytecode — nunca se versionan
+tools/backend-builder/data/
+__pycache__/

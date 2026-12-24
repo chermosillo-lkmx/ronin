@@ -6,7 +6,7 @@ sesiones de Claude Code.
 
 ```bash
 # instalar las skills vendorizadas
-cp -R skills/tmux-worker-loop skills/liebre-commit-workflow ~/.claude/skills/
+cp -R skills/tmux-worker-loop skills/liebre-commit-workflow skills/define-endpoints ~/.claude/skills/
 ```
 
 ## Vendorizadas (en este folder)
@@ -65,6 +65,14 @@ perdonados en silencio.
 Guía los commits/push/PRs: Conventional Commits, el bump de versión de AgileFlow al pushear a
 `main`, la estructura multi-repo de Liebre y el branch target por servicio. Es la convención que
 siguen los workers cuando el ticket termina en un commit.
+
+### `define-endpoints`
+La etapa «Definir API» de Ronin: antes de planear, el agente publica el contrato (rutas, body, respuesta,
+errores, tablas) en el backend builder (`tools/backend-builder`, CLI `epv`) y espera a que el operador lo apruebe.
+Para un endpoint que cambia publica también `current` (cómo es hoy). Explica cómo responder a una edición del
+operador (pendiente de revisión o ya aprobada). El gate `scripts/api-design-gate.sh` cierra la etapa.
+
+- `SKILL.md` — el procedimiento, el formato de un endpoint y las reglas de nombres.
 
 ## Externas (plugins — instalar por separado)
 

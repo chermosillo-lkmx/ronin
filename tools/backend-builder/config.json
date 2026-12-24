@@ -1,0 +1,16 @@
+{
+  "host": "127.0.0.1",
+  "port": 8071,
+  "banned_path_words": {
+    "perf": "performance",
+    "cfg": "config",
+    "conf": "config",
+    "mgmt": "management",
+    "msg": "message",
+    "msgs": "messages",
+    "txn": "transaction",
+    "txns": "transactions",
+    "je": "journal_entry",
+    "jes": "journal_entries"
+  }
+}

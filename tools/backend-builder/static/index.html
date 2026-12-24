@@ -1,0 +1,2343 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Backend builder</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #f6f5f2; --panel: #ffffff; --line: #e2dfd8; --text: #1d1c1a; --muted: #6d6a63;
+    --accent: #2f5fd0; --code-bg: #f1efea;
+    --ok: #1f7a45; --ok-bg: #e2f3e8; --warn: #a15c00; --warn-bg: #fbecd2; --wait: #4b5563; --wait-bg: #e8e9ec;
+    --get: #1f6fb5; --post: #1f7a45; --patch: #a15c00; --delete: #b3261e;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #17171a; --panel: #1f2024; --line: #33343a; --text: #e9e8e4; --muted: #9a9890;
+      --accent: #7ea2ff; --code-bg: #26272c;
+      --ok: #6fd296; --ok-bg: #1d3527; --warn: #f0b45a; --warn-bg: #3c2d14; --wait: #b3b6bf; --wait-bg: #2e3037;
+      --get: #6db4ee; --post: #6fd296; --patch: #f0b45a; --delete: #f08a84;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 system-ui, sans-serif; display: flex; }
+  code, pre, .mono { font-family: ui-monospace, "JetBrains Mono", Menlo, monospace; font-size: 12.5px; }
+  button { font: inherit; cursor: pointer; }
+
+  #side { width: 25vw; min-width: 240px; max-width: 70vw; flex: none; border-right: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; height: 100vh; }
+  .side-head { padding: 14px 16px; border-bottom: 1px solid var(--line); }
+  .side-head h1 { font-size: 14px; margin: 0; color: var(--muted); }
+  select { width: 100%; padding: 7px 8px; font: inherit; font-weight: 600; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; }
+  .progress { height: 6px; border-radius: 3px; background: var(--wait-bg); margin: 12px 0 6px; overflow: hidden; }
+  .progress > div { height: 100%; background: var(--ok); transition: width .3s; }
+  .side-meta { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; }
+  .resizer { flex: none; width: 7px; margin: 0 -4px 0 -3px; cursor: col-resize; position: relative; z-index: 2; background: transparent; transition: background-color .15s ease; }
+  .resizer:hover, .resizer.dragging { background: var(--accent); opacity: .5; }
+  body.resizing { cursor: col-resize; user-select: none; }
+  .list { overflow-y: auto; flex: 1; padding: 6px 0; }
+  .group { padding: 12px 16px 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
+  .item { display: grid; grid-template-columns: 16px 1fr; column-gap: 10px; row-gap: 1px; align-items: baseline; padding: 7px 16px; cursor: pointer; border-left: 3px solid transparent; }
+  .item:hover { background: var(--bg); }
+  .item.selected { background: var(--bg); border-left-color: var(--accent); }
+  .item .path { overflow-wrap: anywhere; }
+  .item small { display: block; color: var(--muted); font-family: system-ui, sans-serif; font-size: 12px; }
+  /* The icon sits on the baseline of the REST verb. top moves the circle to the middle of the capital letters. */
+  .dot { width: 12px; height: 12px; border-radius: 50%; display: inline-block; background: var(--wait); align-self: baseline; justify-self: center; position: relative; top: 2px; }
+  .dot.approved { background: transparent; border-radius: 0; width: auto; height: auto; top: 1px; color: var(--ok); font: 800 17px/1 system-ui, sans-serif; }
+  .dot.approved::after { content: "✓"; }
+  .dot.changes_requested { background: var(--warn); }
+  .dot.in_review { background: transparent; border: 2.5px solid var(--accent); }
+  .method { font-weight: 700; font-size: 11.5px; }
+  /* The verb is on its own line, above the path, so the path has the full width. */
+  .item .method { font-size: 15px; letter-spacing: .03em; grid-column: 2; }
+  .item > span:last-child, .item .path { grid-column: 2; }
+  .GET { color: var(--get); } .POST { color: var(--post); } .PATCH, .PUT { color: var(--patch); } .DELETE { color: var(--delete); }
+
+  main { flex: 1; min-width: 0; overflow-y: auto; height: 100vh; }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 24px 32px 80px; }
+  .empty { color: var(--muted); padding: 60px 0; text-align: center; }
+  .banner { padding: 10px 14px; border-radius: 8px; margin-bottom: 18px; font-weight: 600; }
+  .banner.validated { background: var(--ok-bg); color: var(--ok); }
+  .banner.sent { background: var(--wait-bg); color: var(--wait); }
+  h1.title { margin: -12px -32px 0; padding: 12px 32px 10px; font-size: 26px; line-height: 1.25; display: flex; gap: 6px 14px; align-items: baseline; flex-wrap: wrap; }
+  /* The verb and the path stay at the top when the detail scrolls. */
+  h1.title { position: sticky; top: 47px; z-index: 4; background: var(--bg); box-shadow: 0 1px 0 var(--line); }
+  h1.title .method { font-size: 26px; letter-spacing: .02em; }
+  h1.title .path { font-size: 19px; font-weight: 600; white-space: nowrap; }
+  /* The number of the endpoint, in the color of its verb. */
+  h1.title .num { font-size: 26px; font-weight: 700; opacity: .55; margin-right: -6px; }
+  /* The path is on the line of the verb. When it does not fit, only its end shows. A click shows all of it. */
+  h1.title { flex-wrap: nowrap; }
+  .path-wrap { flex: 1; min-width: 0; display: flex; justify-content: flex-end; overflow: hidden; cursor: pointer; position: relative; }
+  .path-wrap:not(.clipped):not(.open) { justify-content: flex-start; }
+  .path-wrap.clipped:not(.open)::before { content: "…"; position: absolute; left: 0; top: 0; bottom: 0; padding-right: 18px; font: 600 19px ui-monospace, monospace; background: linear-gradient(to right, var(--bg) 55%, transparent); z-index: 1; }
+  .path-wrap.open { justify-content: flex-start; }
+  .path-wrap.open .path { white-space: normal; overflow-wrap: anywhere; }
+  /* The number of each endpoint in the list, under its icon. */
+  .item .num { grid-column: 1; grid-row: 2; justify-self: center; align-self: baseline; font-size: 11px; color: var(--muted); opacity: .7; font-variant-numeric: tabular-nums; }
+  .item .path, .item .tail { grid-row: 2; }
+  h3 { font-size: 17px; font-weight: 700; color: var(--text); margin: 34px 0 10px; display: flex; gap: 8px; align-items: center; }
+  .changed { background: var(--warn-bg); color: var(--warn); border-radius: 10px; padding: 0 8px; font-size: 11px; text-transform: none; letter-spacing: 0; }
+  .summary { margin: 8px 0 12px; font-size: 15px; }
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .chip { border-radius: 12px; padding: 2px 10px; font-size: 12px; font-weight: 600; background: var(--wait-bg); color: var(--wait); }
+  .chip.approved { background: var(--ok-bg); color: var(--ok); } .chip.changes_requested { background: var(--warn-bg); color: var(--warn); }
+  .chip.other { background: transparent; border: 1px solid var(--accent); color: var(--accent); }
+  .note { border-left: 3px solid var(--warn); background: var(--warn-bg); padding: 8px 12px; border-radius: 0 6px 6px 0; margin: 12px 0; }
+  .note.other { border-color: var(--accent); background: var(--code-bg); }
+  table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 12px; font-weight: 600; color: var(--muted); background: var(--bg); }
+  tr:last-child td { border-bottom: 0; }
+  td.req { color: var(--warn); font-size: 12px; white-space: nowrap; }
+  pre { background: var(--code-bg); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; overflow-x: auto; margin: 8px 0 0; }
+  /* JSON examples: a copy button, and a collapse button that keeps the first 5 rows. The 5th row fades out. */
+  .jsonbox { position: relative; margin: 8px 0 0; }
+  .jsonbox + table { margin-top: 12px; }
+  .jsonbox pre { margin: 0; padding-right: 84px; line-height: 1.5; max-height: 4000px; transition: max-height .35s ease; }
+  .jsonbox.collapsed pre { max-height: calc(7.5em + 12px); overflow: hidden;
+    -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 1.5em - 4px), transparent);
+            mask-image: linear-gradient(to bottom, #000 calc(100% - 1.5em - 4px), transparent); }
+  .json-tools { position: absolute; top: 6px; right: 6px; display: flex; gap: 4px; z-index: 1; }
+  .json-tools button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 28px; min-width: 28px; padding: 0 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--muted); font-size: 12px; transition: color .15s ease, border-color .15s ease, transform .15s ease; }
+  .json-tools button:hover { color: var(--accent); border-color: var(--accent); }
+  .json-tools button:active { transform: scale(.94); }
+  .json-tools svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: transform .25s ease; pointer-events: none; }
+  .jsonbox.collapsed [data-json-toggle] svg { transform: rotate(-90deg); }
+  .json-tools button.copied { color: var(--ok); border-color: var(--ok); }
+  .k { color: var(--accent); } .s { color: var(--ok); } .n { color: var(--patch); } .b { color: var(--delete); }
+  ul { margin: 0; padding-left: 20px; }
+  details { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; margin-bottom: 8px; }
+  summary { padding: 8px 12px; cursor: pointer; display: flex; gap: 10px; align-items: baseline; }
+  details table { border: 0; border-top: 1px solid var(--line); border-radius: 0; }
+  .effect { font-size: 11px; font-weight: 700; border-radius: 4px; padding: 1px 6px; background: var(--wait-bg); color: var(--wait); }
+  .effect.insert { background: var(--ok-bg); color: var(--ok); } .effect.update { background: var(--warn-bg); color: var(--warn); }
+  .effect.delete { color: var(--delete); }
+  .muted { color: var(--muted); }
+  .thread { display: flex; flex-direction: column; gap: 8px; }
+  .comment { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
+  .comment.analyst { margin-left: 40px; background: var(--code-bg); }
+  .comment.open { border-color: var(--warn); }
+  .comment.has-diff { cursor: pointer; }
+  .comment.has-diff:hover { border-color: var(--accent); }
+  .difflink { color: var(--accent); font-weight: 600; }
+  .dot.processing { background: var(--warn); animation: pulse 1.1s ease-in-out infinite; }
+  .dot.ready { background: var(--accent); border: 0; }
+  .chip.processing { background: var(--warn-bg); color: var(--warn); }
+  .chip.processing::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 6px; border: 2px solid var(--warn); border-top-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -1px; }
+  .chip.ready { background: var(--accent); color: var(--panel); }
+  .note.processing { border-color: var(--warn); }
+  .note.ready { border-color: var(--accent); background: var(--code-bg); }
+  @keyframes pulse { 50% { opacity: .25; } }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  /* Friendly motion. All of it stops when the system asks for reduced motion. */
+  .item { transition: background-color .18s ease, border-color .18s ease, padding-left .18s ease; }
+  .item:hover { padding-left: 19px; }
+  .dot { transition: background-color .25s ease, border-color .25s ease, transform .2s ease; }
+  .item:hover .dot { transform: scale(1.25); }
+  .dot.approved.pop { animation: pop .55s cubic-bezier(.3, 1.6, .5, 1); }
+  .progress > div { transition: width .6s cubic-bezier(.2, .8, .2, 1); }
+  .progress.full > div { animation: glow 1.2s ease-out; }
+  .chip, .comment, details, .btn { transition: background-color .2s ease, border-color .2s ease, color .2s ease, transform .15s ease, box-shadow .2s ease; }
+  .btn:not(:disabled):hover { transform: translateY(-1px); box-shadow: 0 2px 6px rgb(0 0 0 / .12); }
+  .btn:not(:disabled):active { transform: translateY(0) scale(.97); box-shadow: none; }
+  .comment.has-diff:hover { transform: translateX(2px); }
+  #detail.enter > * { animation: rise .32s ease-out both; }
+  #detail.enter > *:nth-child(2) { animation-delay: .03s; } #detail.enter > *:nth-child(3) { animation-delay: .06s; }
+  #detail.enter > *:nth-child(4) { animation-delay: .09s; } #detail.enter > *:nth-child(n+5) { animation-delay: .12s; }
+  .diff { animation: rise .25s ease-out both; }
+  details[open] > :not(summary) { animation: fade .2s ease-out; }
+  @keyframes pop { 0% { transform: scale(.2); opacity: 0; } 60% { transform: scale(1.5); opacity: 1; } 100% { transform: scale(1); } }
+  @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes glow { 0%, 30% { filter: brightness(1.6) saturate(1.4); } 100% { filter: none; } }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+  .diff { margin: 8px 0 4px 0; border: 1px solid var(--accent); border-radius: 8px; background: var(--panel); padding: 10px 12px; cursor: default; }
+  .diff h4 { margin: 10px 0 4px; font-size: 13px; color: var(--muted); }
+  .diff h4:first-of-type { margin-top: 2px; }
+  .diff .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .diff .cols > div { min-width: 0; }
+  .diff .cols > div > span { font-size: 11px; color: var(--muted); }
+  .diff pre { margin: 2px 0 0; padding: 8px 0; overflow-x: auto; white-space: pre; }
+  .diff pre span { display: block; padding: 0 10px; min-height: 1.5em; }
+  .diff .gap { color: var(--muted); text-align: center; background: var(--panel); }
+  .diff .none { background: repeating-linear-gradient(135deg, transparent 0 6px, var(--line) 6px 7px); }
+  .diff pre .del { background: rgba(214, 60, 50, .2); }
+  .diff pre .add { background: rgba(40, 160, 90, .22); }
+  .diff .close { float: right; color: var(--muted); cursor: pointer; border: 0; background: none; font-size: 13px; }
+  .comment header { font-size: 12px; color: var(--muted); display: flex; gap: 8px; margin-bottom: 2px; flex-wrap: wrap; align-items: center; }
+  /* David can mark a comment as resolved. It is optional, and it is kept only in this browser. */
+  .comment { position: relative; } .comment header { padding-right: 28px; }
+  .resolve { position: absolute; top: 7px; right: 8px; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border: 1.5px solid var(--line); border-radius: 50%; background: var(--panel); color: transparent; padding: 0; transition: color .15s ease, border-color .15s ease, background-color .15s ease; }
+  .resolve svg { width: 13px; height: 13px; stroke: currentColor; fill: none; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+  .resolve:hover { border-color: var(--ok); color: var(--ok); }
+  .comment.resolved { opacity: .55; }
+  .comment.resolved:hover { opacity: .85; }
+  .comment.resolved p { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+  .comment.resolved .resolve { background: var(--ok); border-color: var(--ok); color: #fff; }
+  .comment header b { color: var(--text); }
+  .comment p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .actions { position: sticky; bottom: 0; background: var(--bg); border-top: 1px solid var(--line); margin-top: 28px; padding: 14px 0 0; }
+  textarea { width: 100%; min-height: 70px; padding: 8px 10px; font: inherit; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px; resize: vertical; }
+  .buttons { display: flex; gap: 8px; margin-top: 8px; align-items: center; }
+  .buttons .spacer { flex: 1; }
+  .btn { padding: 7px 16px; border-radius: 7px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font-weight: 600; }
+  .btn.approve { background: var(--ok); border-color: var(--ok); color: #fff; }
+  .btn.changes { border-color: var(--warn); color: var(--warn); }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .error { color: var(--delete); font-size: 13px; }
+  @media (prefers-color-scheme: dark) { .btn.approve { color: #10231a; } }
+  /* Toggles, the third column of comments, and the narrow list. */
+  .side-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+  .icon-btn { display: inline-flex; align-items: center; gap: 5px; height: 30px; min-width: 30px; justify-content: center; padding: 0 7px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); color: var(--muted); font-size: 12px; font-weight: 600; transition: color .15s ease, border-color .15s ease, background-color .15s ease; }
+  .icon-btn:hover, .icon-btn.on { color: var(--accent); border-color: var(--accent); }
+  .icon-btn svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: transform .25s ease; }
+  [data-tip] { position: relative; }
+  [data-tip]:hover::after { content: attr(data-tip); position: absolute; top: calc(100% + 6px); right: 0; z-index: 20; white-space: nowrap; background: var(--text); color: var(--panel); font-size: 12px; font-weight: 500; padding: 4px 8px; border-radius: 6px; pointer-events: none; animation: fade .15s ease-out; }
+  #toggle-list[data-tip]:hover::after { left: 0; right: auto; }
+  .main-bar { position: sticky; top: 0; z-index: 5; height: 47px; display: flex; justify-content: flex-end; align-items: center; gap: 12px; padding: 8px 16px; background: var(--bg); border-bottom: 1px solid var(--line); }
+  #comments-pane { display: none; width: 25vw; min-width: 280px; flex: none; height: 100vh; overflow-y: auto; border-left: 1px solid var(--line); background: var(--panel); padding: 0 16px; flex-direction: column; }
+  body.comments-open #comments-pane { display: flex; animation: slidein .25s ease-out; }
+  /* The header of the comments stays at the top, with the button to mark all as resolved. */
+  .comments-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  /* One check, as the check of each comment: it marks all of them. */
+  .comments-head .mark-all { margin-left: auto; margin-right: 8px; position: static; }
+  .mark-all:disabled { display: none; }
+  .mark-all.all { background: var(--ok); border-color: var(--ok); color: #fff; }
+  #comments-pane .comments-head { position: sticky; top: 0; z-index: 3; background: var(--panel); margin: 0 -16px 8px; padding: 16px 16px 10px; box-shadow: 0 1px 0 var(--line); }
+  #comments-pane .thread { flex: 1; padding-bottom: 16px; }
+  #comments-pane .comment.analyst { margin-left: 16px; }
+  #comments-pane .actions { background: var(--panel); padding-bottom: 14px; }
+  #comments-pane .diff .cols { grid-template-columns: 1fr; }
+  @keyframes slidein { from { opacity: 0; transform: translateX(16px); } to { opacity: 1; transform: none; } }
+  body.list-narrow #side { width: 200px; min-width: 0; }
+  .item .tail { display: none; grid-column: 2; font-size: 11.5px; white-space: nowrap; overflow: hidden; }
+  body.list-narrow .item .tail { display: block; }
+  body.list-narrow .side-top h1, body.list-narrow #module-select, body.list-narrow .side-meta { display: none; }
+  .narrow-module { display: none; }
+  body.list-narrow .narrow-module { display: flex; flex-direction: column; gap: 2px; margin-top: 8px; font-size: 13px; line-height: 1.3; }
+  body.list-narrow .narrow-module span { color: var(--muted); font-size: 12px; }
+  body.list-narrow .side-top { justify-content: center; margin-bottom: 4px; }
+  body.list-narrow #toggle-list svg { transform: rotate(180deg); }
+  body.list-narrow .item > .path, body.list-narrow .item[data-id="__module__"] > span:last-child { display: none; }
+  body.list-narrow .item { padding: 8px 12px; } body.list-narrow .item:hover { padding-left: 15px; }
+  body.list-narrow .item .method { font-size: 14px; }
+  body.list-narrow .group { font-size: 0; padding: 6px 12px 0; margin: 4px 0 0; border-top: 1px solid var(--line); }
+  @media (max-width: 900px) { body { flex-direction: column; } #side { width: 100%; height: 40vh; } #comments-pane { display: none !important; } main { height: 60vh; } }
+
+  /* ================================================================ Modern look
+     A calm fintech style: white surfaces, a light gray sidebar, soft borders and shadows,
+     rounded cards, pill labels, and an indigo accent. It replaces the colors and the shapes above. */
+  :root {
+    --bg: #ffffff; --side: #f7f7f9; --panel: #ffffff; --line: #ececf1; --line-strong: #dedee6; --text: #18181d; --muted: #72727e;
+    --accent: #5160e8; --accent-bg: #eef0ff; --code-bg: #f7f7fa;
+    --ok: #12895a; --ok-bg: #e8f6ef; --warn: #b26a00; --warn-bg: #fff4e2; --wait: #5b5b66; --wait-bg: #f1f1f4;
+    --get: #3d6fe0; --post: #12895a; --patch: #c27512; --delete: #d23f3f;
+    --shadow-sm: 0 1px 2px rgb(16 18 35 / .04), 0 0 0 1px rgb(16 18 35 / .04);
+    --shadow-md: 0 1px 3px rgb(16 18 35 / .06), 0 8px 24px -12px rgb(16 18 35 / .14);
+    --radius: 12px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #121216; --side: #17171c; --panel: #1b1b21; --line: #2a2a32; --line-strong: #34343e; --text: #ececf1; --muted: #9696a3;
+      --accent: #8b95ff; --accent-bg: #23264a; --code-bg: #18181e;
+      --ok: #4fd18f; --ok-bg: #15301f; --warn: #f2b25c; --warn-bg: #352713; --wait: #b4b4c0; --wait-bg: #26262e;
+      --get: #7aa2ff; --post: #4fd18f; --patch: #f2b25c; --delete: #ff7b7b;
+      --shadow-sm: 0 0 0 1px rgb(255 255 255 / .05); --shadow-md: 0 0 0 1px rgb(255 255 255 / .06), 0 10px 30px -12px rgb(0 0 0 / .6);
+    }
+  }
+  body { font-family: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif; font-feature-settings: "cv11", "ss01"; -webkit-font-smoothing: antialiased; letter-spacing: -.005em; }
+  code, pre, .mono { font-family: "JetBrains Mono", ui-monospace, Menlo, monospace; }
+
+  /* Sidebar */
+  #side { background: var(--side); border-right: 1px solid var(--line); }
+  .side-head { padding: 18px 16px 14px; border-bottom: 0; }
+  .side-head h1 { font-size: 13px; font-weight: 600; color: var(--text); letter-spacing: -.01em; }
+  select { height: 38px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line-strong); background: var(--panel); box-shadow: var(--shadow-sm); font-weight: 600; appearance: auto; }
+  select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-bg); }
+  .progress { height: 6px; border-radius: 99px; background: var(--line); margin: 14px 0 8px; }
+  .progress > div { border-radius: 99px; background: linear-gradient(90deg, var(--ok), #2fbf7f); }
+  .side-meta { font-size: 12px; }
+  .list { padding: 4px 8px 16px; }
+  .group { padding: 16px 10px 6px; font-size: 11.5px; font-weight: 600; color: var(--muted); letter-spacing: .01em; }
+  .item { border-left: 0; border-radius: 10px; padding: 8px 10px; margin: 1px 0; }
+  .item:hover { background: rgb(16 18 35 / .04); padding-left: 10px; }
+  .item.selected { background: var(--panel); box-shadow: var(--shadow-md); }
+  .item small { font-family: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif; letter-spacing: -.005em; font-size: 12px; line-height: 1.45; margin-top: 2px; }
+  .item .method { font-size: 13px; font-weight: 700; letter-spacing: .02em; }
+  .item .path { font-size: 12.5px; color: var(--text); }
+  .item:hover .dot { transform: none; }
+  .dot { width: 10px; height: 10px; top: 1px; }
+  .dot.in_review { border-width: 2px; }
+  .dot.ready { box-shadow: 0 0 0 3px var(--accent-bg); }
+  .icon-btn { height: 32px; min-width: 32px; border-radius: 9px; border-color: var(--line-strong); box-shadow: var(--shadow-sm); }
+  .icon-btn:hover, .icon-btn.on { background: var(--accent-bg); border-color: transparent; color: var(--accent); }
+  body.list-narrow .group { border-top-color: var(--line); }
+  .resizer:hover, .resizer.dragging { background: var(--accent); opacity: .35; }
+
+  /* Main column */
+  main { background: var(--bg); }
+  .main-bar { background: color-mix(in srgb, var(--bg) 96%, transparent); backdrop-filter: saturate(1.4) blur(12px); -webkit-backdrop-filter: saturate(1.4) blur(12px); border-bottom: 1px solid var(--line); padding: 8px 20px; }
+  .wrap { padding: 28px 40px 96px; max-width: 1040px; }
+  h1.title { margin: -16px -40px 0; padding: 16px 40px 14px; background: color-mix(in srgb, var(--bg) 97%, transparent); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); box-shadow: 0 1px 0 var(--line), 0 8px 16px -14px rgb(16 18 35 / .25); letter-spacing: -.02em; }
+  h1.title .method, h1.title .num { font-size: 24px; }
+  h1.title .path { font-size: 18px; font-weight: 600; letter-spacing: -.01em; }
+  .path-wrap.clipped:not(.open)::before { font: 600 18px "JetBrains Mono", ui-monospace, monospace; }
+  .summary { font-size: 15.5px; color: var(--muted); margin: 14px 0 14px; line-height: 1.55; }
+  h3 { font-size: 15px; font-weight: 600; letter-spacing: -.01em; margin: 40px 0 12px; }
+  .changed { border-radius: 99px; padding: 1px 8px; font-weight: 600; }
+
+  /* Pills and notes */
+  .chip { border-radius: 99px; padding: 3px 10px; font-size: 12px; font-weight: 600; letter-spacing: 0; }
+  .chip.ready { background: var(--accent); color: #fff; box-shadow: 0 4px 12px -4px color-mix(in srgb, var(--accent) 60%, transparent); }
+  .chip.approved { background: var(--ok-bg); color: var(--ok); }
+  .chip.other { border-color: color-mix(in srgb, var(--accent) 40%, transparent); background: var(--accent-bg); }
+  .note { border: 1px solid var(--line); border-left: 0; background: var(--panel); border-radius: var(--radius); padding: 12px 16px 12px 18px; position: relative; box-shadow: var(--shadow-sm); line-height: 1.55; }
+  .note::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 99px; background: var(--warn); }
+  .note.ready::before, .note.other::before { background: var(--accent); }
+  .note.ready, .note.other { background: var(--accent-bg); border-color: transparent; box-shadow: none; }
+  .note:not(.ready):not(.other):not(.processing) { background: var(--warn-bg); border-color: transparent; box-shadow: none; }
+  .banner { border-radius: var(--radius); padding: 12px 16px; }
+
+  /* Cards: tables, JSON, tables of the database */
+  table { border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow-sm); border-collapse: separate; border-spacing: 0; }
+  th, td { padding: 10px 14px; border-bottom: 1px solid var(--line); }
+  th { background: var(--code-bg); font-size: 12px; font-weight: 600; color: var(--muted); }
+  tr:hover td { background: color-mix(in srgb, var(--code-bg) 60%, transparent); }
+  td.req { color: var(--warn); font-weight: 500; }
+  pre { border-radius: var(--radius); border: 1px solid var(--line); background: var(--code-bg); padding: 16px 18px; font-size: 12.5px; }
+  .jsonbox pre { padding-right: 90px; }
+  .json-tools button { height: 30px; min-width: 30px; border-radius: 8px; border-color: var(--line-strong); box-shadow: var(--shadow-sm); }
+  .json-tools button:hover { background: var(--accent-bg); border-color: transparent; }
+  details { border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow-sm); overflow: hidden; margin-bottom: 8px; }
+  summary { padding: 10px 14px; }
+  details[open] summary { border-bottom: 1px solid var(--line); }
+  details table { box-shadow: none; border-radius: 0; }
+  .effect { border-radius: 99px; padding: 2px 8px; font-weight: 600; }
+  .diff { border-radius: var(--radius); border-color: color-mix(in srgb, var(--accent) 45%, transparent); box-shadow: var(--shadow-md); }
+
+  /* Comments */
+  #comments-pane { background: var(--side); border-left: 1px solid var(--line); }
+  #comments-pane .comments-head { background: color-mix(in srgb, var(--side) 88%, transparent); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+  #comments-pane .actions { background: var(--side); }
+  .thread { gap: 10px; }
+  .comment { border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; background: var(--panel); box-shadow: var(--shadow-sm); line-height: 1.55; }
+  .comment.analyst { background: var(--panel); }
+  .comment.david { background: var(--accent-bg); border-color: transparent; box-shadow: none; }
+  .comment.open { border-color: var(--warn); }
+  .comment header { font-size: 12px; margin-bottom: 4px; }
+  .comment header b { font-weight: 600; }
+  .resolve { border-color: var(--line-strong); }
+  .actions { background: var(--bg); border-top: 1px solid var(--line); padding-top: 16px; }
+  textarea { border-radius: var(--radius); border: 1px solid var(--line-strong); padding: 12px 14px; min-height: 84px; box-shadow: var(--shadow-sm); transition: border-color .15s ease, box-shadow .15s ease; line-height: 1.5; }
+  textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-bg); }
+
+  /* Buttons */
+  .btn { height: 38px; padding: 0 18px; border-radius: 10px; font-weight: 600; border: 1px solid var(--line-strong); box-shadow: var(--shadow-sm); }
+  .btn.changes { color: var(--text); border-color: var(--line-strong); background: var(--panel); }
+  .btn.changes:hover { border-color: var(--warn); color: var(--warn); }
+  .btn.approve { background: var(--text); border-color: var(--text); color: var(--bg); }
+  .btn.approve:not(:disabled):hover { background: var(--ok); border-color: var(--ok); color: #fff; box-shadow: 0 6px 16px -6px color-mix(in srgb, var(--ok) 70%, transparent); }
+  @media (prefers-color-scheme: dark) { .btn.approve { color: #121216; } }
+
+  /* ================================================================ Comments column, as the list column
+     Wide: 25 %. Narrow: 10 %, one short card for each comment. A click shows the comment over the page. */
+  h1.title { top: 0; }
+  #comments-pane, body.comments-open #comments-pane { display: flex; animation: none; transition: width .25s ease; }
+  body:not(.comments-open) #comments-pane { width: var(--comments-w, 10vw); min-width: 128px; }
+  .col-toggle svg { transition: transform .25s ease; }
+  #comments-pane .col-toggle svg { transform: rotate(180deg); }
+  body:not(.comments-open) #comments-pane .col-toggle svg { transform: none; }
+  #comments-pane .comments-head { display: flex; align-items: center; gap: 10px; }
+  #comments-pane .comments-head h3 { margin: 0; font-size: 15px; }
+  #comments-pane .comments-head .mark-all { margin-left: auto; margin-right: 8px; }
+  [data-col-toggle][data-tip]:hover::after { left: 0; right: auto; }
+  body:not(.comments-open) #comments-pane .comments-head { flex-wrap: wrap; gap: 6px 8px; }
+  body:not(.comments-open) #comments-pane .comments-head h3 { font-size: 13px; }
+  .reply-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 99px; background: var(--accent); color: #fff; font-size: 11.5px; font-weight: 700; box-shadow: 0 0 0 3px var(--accent-bg); animation: ping 2s ease-out infinite; }
+  @keyframes ping { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 45%, transparent); } 70%, 100% { box-shadow: 0 0 0 8px transparent; } }
+  .minis { display: flex; flex-direction: column; gap: 6px; padding-bottom: 16px; }
+  .mini { display: flex; flex-direction: column; gap: 2px; text-align: left; width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); box-shadow: var(--shadow-sm); color: var(--text); font-size: 12px; transition: border-color .15s ease, transform .15s ease, box-shadow .15s ease; }
+  .mini:hover { border-color: color-mix(in srgb, var(--accent) 45%, transparent); transform: translateX(-2px); }
+  .mini.active { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-bg); }
+  .mini.david { background: var(--accent-bg); border-color: transparent; }
+  .mini.resolved { opacity: .5; }
+  .mini .who { display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 11.5px; color: var(--muted); }
+  .mini .what { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.4; }
+  .mini.new { border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+  .new-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); display: inline-block; animation: ping 2s ease-out infinite; }
+  #popover { position: fixed; z-index: 50; width: min(440px, 60vw); max-height: calc(100vh - 24px); overflow-y: auto; padding: 14px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); box-shadow: 0 24px 48px -16px rgb(16 18 35 / .28), 0 0 0 1px rgb(16 18 35 / .04); animation: popin .18s ease-out; }
+  #popover[hidden] { display: none; }
+  #popover .comment { box-shadow: none; border: 0; padding: 4px 34px 4px 4px; background: transparent; }
+  #popover .comment .resolve { right: 40px; top: 4px; }
+  #popover .diff .cols { grid-template-columns: 1fr; }
+  #popover .comment.analyst { margin-left: 0; }
+  .pop-close { position: absolute; top: 10px; right: 10px; width: 28px; height: 28px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--muted); }
+  .pop-close:hover { color: var(--text); border-color: var(--line-strong); }
+  @keyframes popin { from { opacity: 0; transform: translateX(8px) scale(.98); } to { opacity: 1; transform: none; } }
+  /* The heading of all the endpoints of the module. The groups (Items, Variantes...) go under it. */
+  .section-label { padding: 18px 10px 2px; font-size: 13px; font-weight: 700; color: var(--text); letter-spacing: -.01em; }
+  body.list-narrow .section-label { display: none; }
+  /* The box to write and the buttons are always at the bottom of the comments column, also when it is narrow. */
+  #comments-pane .minis { flex: 1; }
+  #comments-pane .actions { position: sticky; bottom: 0; margin-top: auto; z-index: 3; }
+  body:not(.comments-open) #comments-pane .actions { margin-left: -16px; margin-right: -16px; padding: 10px 10px 12px; }
+  body:not(.comments-open) #comments-pane textarea { min-height: 96px; padding: 8px 10px; font-size: 13px; resize: none; }
+  body:not(.comments-open) #comments-pane .buttons { flex-direction: column; align-items: stretch; gap: 6px; }
+  body:not(.comments-open) #comments-pane .buttons .spacer { display: none; }
+  body:not(.comments-open) #comments-pane .btn { height: auto; min-height: 34px; padding: 6px; font-size: 13px; line-height: 1.2; }
+  /* Narrow list: the toggle goes on the line of the count, under the title of the module. */
+  body.list-narrow .side-head { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 8px; }
+  body.list-narrow .side-top, body.list-narrow .narrow-module { display: contents; }
+  body.list-narrow .progress { grid-column: 1 / -1; grid-row: 1; margin-top: 2px; }
+  body.list-narrow #narrow-title { grid-column: 1 / -1; grid-row: 2; margin-top: 6px; }
+  body.list-narrow #narrow-count { grid-column: 1; grid-row: 3; }
+  body.list-narrow #toggle-list { grid-column: 2; grid-row: 3; justify-self: end; width: 30px; height: 30px; min-width: 30px; padding: 0; justify-content: center; }
+  .icon-btn svg { flex: none; }
+  body.list-narrow #toggle-list svg { transition: none; }
+  /* The wide comments column has the width that David drags. */
+  body.comments-open #comments-pane { width: var(--comments-w, 25vw); max-width: 60vw; }
+  body.resizing #comments-pane { transition: none; }
+  /* Images in comments: pasted from the clipboard. A click opens the full image. */
+  .comment p .shot { display: block; margin: 8px 0; }
+  .comment p .shot img { display: block; max-width: 100%; max-height: 320px; border-radius: 8px; border: 1px solid var(--line); box-shadow: var(--shadow-sm); }
+  .draft-images:empty { display: none; }
+  .draft-images { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+  .draft-images img { height: 56px; max-width: 100%; border-radius: 6px; border: 1px solid var(--line); object-fit: cover; }
+  /* List: a reply to resolve is a filled speech bubble that pulses; an endpoint not reviewed yet is a hollow circle. */
+  .dot.ready { width: 12px; height: 11px; border-radius: 50% 50% 50% 2px; background: var(--accent); box-shadow: none; animation: ping 2s ease-out infinite; }
+  .item .dot.in_review { opacity: .8; }
+  /* "Aprobar endpoint" goes on its own line, under "Enviar comentario", with the full width of the column. */
+  #comments-pane .buttons { flex-wrap: wrap; }
+  #comments-pane .buttons .btn.approve { flex: 0 0 100%; order: 2; margin-top: 28px; }
+  /* The shortcut of each button, shown inside it. */
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+  .btn kbd { font: 600 11px "Inter", system-ui, sans-serif; padding: 1px 6px; border-radius: 5px; border: 1px solid currentColor; opacity: .55; }
+  body:not(.comments-open) #comments-pane .btn kbd { display: none; }
+  /* The permission is on the line under the description. */
+  .summary { margin-bottom: 4px; }
+  .permission { margin: 0 0 14px; font-size: 13px; }
+  /* The status of the endpoint is in its sticky header, at the right. */
+  h1.title .title-chip { flex: none; align-self: center; font-size: 12px; letter-spacing: 0; margin-left: 6px; white-space: nowrap; }
+  /* The card of the last revision. */
+  .change-card { position: relative; margin: 16px 0; padding: 16px 18px; border-radius: 14px; background: linear-gradient(180deg, color-mix(in srgb, var(--warn-bg) 70%, var(--panel)), var(--panel)); border: 1px solid color-mix(in srgb, var(--warn) 22%, var(--line)); box-shadow: var(--shadow-md); transition: opacity .2s ease; }
+  .change-card header { display: flex; align-items: center; gap: 12px; padding-right: 30px; }
+  .change-card .resolve { top: 16px; right: 16px; }
+  .cc-icon { flex: none; width: 34px; height: 34px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; background: var(--warn-bg); color: var(--warn); }
+  .cc-icon svg, .cc-btn svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .cc-title { display: flex; flex-direction: column; line-height: 1.3; }
+  .cc-title b { font-size: 14.5px; }
+  .cc-title span { font-size: 12px; color: var(--muted); }
+  .cc-title i { font-style: normal; opacity: .5; margin: 0 2px; }
+  .cc-text { margin: 12px 0 14px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .cc-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .cc-actions .cc-solve { margin-left: auto; background: #16a34a; border-color: #16a34a; color: #fff; }
+  .cc-actions .cc-solve:hover { background: #15803d; border-color: #15803d; color: #fff; }
+  .cc-actions .cc-solve.on { background: color-mix(in srgb, #16a34a 12%, var(--panel)); border-color: color-mix(in srgb, #16a34a 40%, transparent); color: #15803d; }
+  .cc-solve svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+  .cc-btn { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--line-strong); background: var(--panel); color: var(--text); font-size: 13px; font-weight: 600; box-shadow: var(--shadow-sm); transition: border-color .15s ease, color .15s ease, background-color .15s ease; }
+  .cc-btn:hover, .cc-btn.on { border-color: transparent; background: var(--accent-bg); color: var(--accent); }
+  .change-card .diff { margin-top: 14px; }
+  .cc-follow { margin-top: 14px; animation: rise .2s ease-out both; }
+  .cc-follow textarea { min-height: 72px; }
+  .change-card.resolved { opacity: .6; }
+  .change-card.resolved:hover { opacity: 1; }
+  .change-card.resolved .cc-text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .change-card.resolved .resolve { background: var(--ok); border-color: var(--ok); color: #fff; }
+  /* The change between 2 revisions, with a hierarchy: summary, lists, texts, lines. */
+  .diff { padding: 14px 16px; border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); border-radius: 12px; }
+  .diff .close { float: right; }
+  .dsum { display: flex; flex-direction: column; gap: 6px; padding-bottom: 12px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
+  .dsum b { font-size: 13.5px; }
+  .dchips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .dchips span { font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 99px; background: var(--accent-bg); color: var(--accent); }
+  .dblock { margin-top: 14px; }
+  .diff .dblock h4 { margin: 0 0 6px; font-size: 13px; color: var(--text); display: flex; gap: 8px; align-items: baseline; }
+  .dblock h4 span { font-size: 12px; font-weight: 500; color: var(--muted); }
+  .dlist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+  .dlist li { display: flex; gap: 8px; align-items: baseline; padding: 6px 10px; border-radius: 8px; line-height: 1.5; }
+  .dlist li.add, .dtext .add { background: var(--ok-bg); }
+  .dlist li.del, .dtext .del { background: color-mix(in srgb, var(--delete) 9%, var(--panel)); }
+  .dlist li.del > span:last-child { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--delete) 45%, transparent); }
+  .dlist .sign { font-weight: 700; width: 10px; flex: none; }
+  .dlist .add .sign { color: var(--ok); } .dlist .del .sign { color: var(--delete); }
+  .ref { flex: none; font-size: 11.5px; font-weight: 700; padding: 1px 7px; border-radius: 6px; background: var(--panel); border: 1px solid var(--line-strong); color: var(--accent); text-decoration: none; white-space: nowrap; }
+  .ref.old { color: var(--muted); }
+  .dtext { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .dtext > div { padding: 8px 10px; border-radius: 8px; line-height: 1.5; overflow-wrap: anywhere; }
+  .dtext span { display: block; font-size: 11px; font-weight: 600; color: var(--muted); }
+  ol.rules { padding-left: 22px; }
+  ol.rules li { padding: 2px 6px; border-radius: 6px; margin-left: -6px; }
+  ol.rules li.flash { animation: flash 1.6s ease-out; }
+  @keyframes flash { 0%, 30% { background: var(--accent-bg); } 100% { background: transparent; } }
+  .dlist li.edit { background: var(--accent-bg); }
+  .dlist .edit .sign { color: var(--accent); }
+  .dlist .edit s { display: block; margin-top: 4px; font-size: 12.5px; color: var(--muted); text-decoration-color: color-mix(in srgb, var(--delete) 45%, transparent); }
+  .cc-text { white-space: normal; }
+  .cc-text p { margin: 0 0 8px; }
+  .cc-text .cc-lead { font-weight: 600; font-size: 15px; }
+  .cc-text ul { margin: 0 0 8px; padding-left: 20px; }
+  .cc-text li { margin: 3px 0; }
+  .cc-text .ref { margin: 0 2px; }
+  button.cc-icon { border: 0; padding: 0; cursor: pointer; transition: transform .15s ease, box-shadow .15s ease; }
+  button.cc-icon:not(:disabled):hover { transform: scale(1.08); box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 25%, transparent); }
+  button.cc-icon:disabled { cursor: default; }
+  .comment.flash { animation: cflash 1.8s ease-out; }
+  @keyframes cflash { 0%, 35% { box-shadow: 0 0 0 3px var(--accent); } 100% { box-shadow: var(--shadow-sm); } }
+  /* Open questions: at the top of the detail, one by one, each with a box to answer it. */
+  .q-card { margin: 16px 0; padding: 16px 18px; border-radius: 14px; background: linear-gradient(180deg, color-mix(in srgb, var(--accent-bg) 75%, var(--panel)), var(--panel)); border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--line)); box-shadow: var(--shadow-md); }
+  .q-card header { display: flex; align-items: center; gap: 12px; }
+  .q-icon { flex: none; width: 34px; height: 34px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; background: var(--accent-bg); color: var(--accent); font-weight: 800; font-size: 17px; }
+  .q-list { list-style: none; margin: 14px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+  .q-item { display: flex; gap: 12px; padding: 12px 14px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow-sm); }
+  .q-num { flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; margin-top: 1px; }
+  .q-body { flex: 1; min-width: 0; }
+  .q-text { margin: 0 0 10px; line-height: 1.55; }
+  .q-answer { display: flex; gap: 8px; align-items: flex-end; }
+  .q-answer textarea { flex: 1; min-height: 40px; padding: 9px 12px; resize: vertical; field-sizing: content; max-height: 200px; }
+  .q-send { flex: none; width: 40px; height: 40px; border-radius: 10px; border: 0; background: var(--accent); color: #fff; display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 4px 12px -4px color-mix(in srgb, var(--accent) 60%, transparent); transition: transform .15s ease; }
+  .q-send:hover { transform: translateY(-1px); }
+  .q-send svg { width: 17px; height: 17px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .q-item.answered { opacity: .75; }
+  .q-item.answered .q-num { background: var(--ok); }
+  .q-sent { padding: 8px 12px; border-radius: 10px; background: var(--ok-bg); line-height: 1.5; white-space: pre-wrap; }
+  .q-sent span { display: block; font-size: 11px; font-weight: 600; color: var(--ok); }
+  /* Header: the number and the verb, the status under them, and the path at the right. */
+  h1.title { display: flex; align-items: flex-start; gap: 16px; }
+  h1.title .title-left { flex: none; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+  h1.title .title-verb { display: flex; align-items: baseline; gap: 10px; }
+  h1.title .num { margin-right: 0; }
+  h1.title .path-wrap { align-self: flex-start; padding-top: 6px; }
+  h1.title .title-chip { margin-left: 0; }
+  .change-card.leaving { animation: leave .28s ease-in forwards; overflow: hidden; }
+  @keyframes leave { to { opacity: 0; transform: translateY(-6px) scale(.98); max-height: 0; margin: 0; padding-top: 0; padding-bottom: 0; } }
+  .rev-chip { display: inline-flex; align-items: center; gap: 5px; border: 0; cursor: pointer; transition: background-color .15s ease, color .15s ease; }
+  .rev-chip svg { width: 12px; height: 12px; stroke: currentColor; fill: none; stroke-width: 2.2; stroke-linecap: round; }
+  .rev-chip:hover, .rev-chip.on { background: var(--warn-bg); color: var(--warn); }
+  .q-processing { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 12.5px; font-weight: 600; color: var(--warn); }
+  .q-processing i { width: 11px; height: 11px; border: 2px solid var(--warn); border-top-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; }
+  .q-item.answered { opacity: 1; }
+  /* "Procesando": a spinner, a moving bar, and a soft pulse, so that it looks like work in progress. */
+  .proc-card { position: relative; overflow: hidden; display: flex; align-items: center; gap: 14px; margin: 16px 0; padding: 14px 18px 18px; border-radius: 14px; background: linear-gradient(110deg, var(--warn-bg) 30%, color-mix(in srgb, var(--warn-bg) 55%, var(--panel)) 50%, var(--warn-bg) 70%); background-size: 250% 100%; animation: shimmer 2.4s linear infinite; border: 1px solid color-mix(in srgb, var(--warn) 25%, var(--line)); }
+  .proc-card b { display: block; color: var(--warn); font-size: 14.5px; }
+  .proc-card span:not(.proc-spin) { font-size: 13px; color: var(--muted); }
+  .proc-spin { flex: none; width: 22px; height: 22px; border-radius: 50%; border: 3px solid color-mix(in srgb, var(--warn) 25%, transparent); border-top-color: var(--warn); animation: spin .9s linear infinite; }
+  .proc-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: color-mix(in srgb, var(--warn) 15%, transparent); }
+  .proc-bar i { position: absolute; top: 0; bottom: 0; width: 35%; border-radius: 99px; background: var(--warn); animation: slide 1.4s ease-in-out infinite; }
+  @keyframes shimmer { from { background-position: 100% 0; } to { background-position: -150% 0; } }
+  @keyframes slide { from { left: -35%; } to { left: 100%; } }
+  /* Sections of the list. The headers stay at the top, or at the bottom when the section is closed under the open one. */
+  .sec-head { position: sticky; z-index: 3; display: flex; align-items: center; gap: 8px; width: 100%; margin: 6px 0 2px; padding: 9px 10px; border: 0; border-radius: 10px; background: var(--side); color: var(--text); font-weight: 700; font-size: 13px; text-align: left; box-shadow: 0 1px 0 var(--line); }
+  /* A sticky header also covers the small space above it, so the rows that scroll under the headers do not show between them. */
+  .sec-head::before { content: ""; position: absolute; inset: -6px -6px 0; background: var(--side); z-index: -1; pointer-events: none; }
+  .sec-head.second.closed::before { display: none; }
+  .sec-head:hover { background: color-mix(in srgb, var(--accent-bg) 60%, var(--side)); }
+  .sec-head.notes { top: 0; }
+  .sec-head.notes.on { background: var(--panel); box-shadow: var(--shadow-md); }
+  .sec-head.notes .dot { margin: 0 2px; }
+  .sec-head.first { top: 42px; }
+  .sec-head.second.open { top: 84px; }
+  /* A closed Endpoints header comes after the tables, in the flow. It does not cover them. */
+  .sec-head.second.closed { position: relative; top: auto; bottom: auto; }
+  .sec-head small { margin-left: auto; font-weight: 500; color: var(--muted); font-size: 11.5px; }
+  .sec-head svg { width: 14px; height: 14px; flex: none; stroke: currentColor; fill: none; stroke-width: 2.2; stroke-linecap: round; transition: transform .2s ease; }
+  .sec-head.open svg { transform: rotate(90deg); }
+  .sec-empty { padding: 6px 12px; }
+  body.list-narrow .sec-head small { display: none; }
+  .tkind { font-size: 11px; font-weight: 700; padding: 1px 8px; border-radius: 99px; background: var(--accent-bg); color: var(--accent); justify-self: start; letter-spacing: 0; }
+  .tkind.change { background: var(--warn-bg); color: var(--warn); }
+  .item.missing { opacity: .5; cursor: default; }
+  .TABLE { color: var(--accent); }
+  /* Table of columns. */
+  .cols-table td { vertical-align: top; }
+  .cols-table td.mark { width: 18px; font-weight: 700; text-align: center; padding-right: 0; }
+  .dflt, .cnote { display: block; margin-top: 3px; font-size: 11.5px; color: var(--muted); }
+  .nul { font-size: 12px; font-weight: 600; } .nul.yes { color: var(--muted); } .nul.no { color: var(--text); }
+  .row-add td { background: var(--ok-bg); } .row-add td.mark { color: var(--ok); }
+  .row-del td { background: color-mix(in srgb, var(--delete) 8%, var(--panel)); } .row-del td.mark { color: var(--delete); }
+  .row-del td:not(.mark) > * { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--delete) 45%, transparent); }
+  .row-edit td { background: var(--accent-bg); } .row-edit td.mark { color: var(--accent); }
+  .was { margin-top: 6px; padding-top: 5px; border-top: 1px dashed var(--line-strong); opacity: .7; text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--delete) 45%, transparent); font-size: 12px; }
+  .tabs { display: inline-flex; gap: 2px; padding: 3px; margin-bottom: 10px; border-radius: 10px; background: var(--code-bg); border: 1px solid var(--line); }
+  .tab { border: 0; background: transparent; padding: 5px 14px; border-radius: 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
+  .tab.on { background: var(--panel); color: var(--text); box-shadow: var(--shadow-sm); }
+  .h3-note { font-size: 12px; font-weight: 500; }
+  .built-note { margin: 14px 0; padding: 10px 14px; border-radius: 12px; background: var(--ok-bg); color: var(--ok); font-weight: 600; font-size: 13px; }
+  #hovercard { position: fixed; z-index: 60; width: 320px; padding: 12px 14px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); box-shadow: 0 18px 40px -14px rgb(16 18 35 / .3); animation: popin .15s ease-out; }
+  #hovercard[hidden], #modal[hidden] { display: none; }
+  .tc-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .tc-cols { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; font-size: 12px; }
+  .tc-cols li { display: grid; grid-template-columns: 16px 1fr auto; gap: 6px; align-items: center; padding: 2px 4px; border-radius: 5px; }
+  .tc-cols li.hit { background: var(--accent-bg); }
+  .tc-more { margin: 6px 0 0; font-size: 12px; }
+  #modal { position: fixed; inset: 0; z-index: 70; background: rgb(16 18 35 / .35); display: flex; align-items: center; justify-content: center; }
+  .modal-box { position: relative; width: min(560px, 90vw); max-height: 80vh; overflow-y: auto; padding: 20px; border-radius: 16px; background: var(--panel); box-shadow: 0 30px 60px -20px rgb(16 18 35 / .4); }
+  .modal-box .tc-cols { font-size: 13px; }
+  .modal-box .btn { margin-top: 14px; }
+  .side-top .new-btn { white-space: nowrap; flex: none; margin-left: auto; margin-right: 6px; border: 0; padding: 6px 12px; border-radius: 9px; background: var(--text); color: var(--panel); font-weight: 600; font-size: 12.5px; cursor: pointer; }
+  .side-top .new-btn:hover { opacity: .88; }
+  body.list-narrow .side-top .new-btn { display: none; }
+  .new-title { margin: 0 0 4px; font-size: 18px; }
+  .new-sub { margin: 0 0 14px; font-size: 13px; }
+  .new-kinds { margin-bottom: 12px; }
+  #new-text { width: 100%; box-sizing: border-box; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line-strong); font: inherit; resize: vertical; }
+  .new-send { width: 100%; margin-top: 10px; }
+  .req-card { margin: 18px 0; padding: 14px 16px; border-radius: 14px; border: 1px solid var(--line); background: var(--panel); box-shadow: var(--shadow-sm); }
+  .req-title { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
+  .req-row { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 10px; align-items: start; padding: 10px 0; border-top: 1px solid var(--line); }
+  .req-row small { grid-column: 2 / 4; }
+  .req-text { font-size: 13.5px; }
+  .proc-spin.mini { display: inline-block; width: 9px; height: 9px; border-width: 2px; margin-right: 5px; vertical-align: -1px; }
+  .item .mrow { grid-column: 2; display: flex; align-items: baseline; gap: 8px; }
+  .item .mrow .ktag { margin-left: auto; }
+  .item .tname { grid-column: 2; font-size: 13px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+  .ktag { font: 500 11px "Inter", system-ui, sans-serif; letter-spacing: 0; color: var(--muted); }
+  .ktag.new { color: color-mix(in srgb, var(--accent) 75%, var(--muted)); }
+  .ktag.change { color: color-mix(in srgb, var(--warn) 80%, var(--muted)); }
+  body.list-narrow .item .mrow .ktag, body.list-narrow .item.table-item .path { display: none; }
+  .cols-table th.kc, .cols-table td.kc { width: 34px; text-align: center; padding-left: 6px; padding-right: 6px; }
+  .cols-table tr.req td { background: var(--panel); }
+  .cols-table tr.opt td { background: var(--panel); }  /* David: the same background for NULL and NOT NULL rows */
+  .cols-table tr.opt .cname { color: color-mix(in srgb, var(--text) 75%, var(--muted)); font-weight: 500; }
+  .cols-table .cname { display: block; font: 600 15px "Inter", system-ui, sans-serif; letter-spacing: -.01em; color: #1e1b4b; }
+  .ctype { font-size: 12.5px; }
+  .nn { display: inline-block; margin-left: 8px; font: 700 10px "JetBrains Mono", monospace; letter-spacing: .03em; padding: 1px 6px; border-radius: 5px; vertical-align: 1px; }
+  .nn.req { background: color-mix(in srgb, var(--delete) 10%, var(--panel)); color: var(--delete); }
+  .nn.opt { background: var(--code-bg); color: var(--muted); }
+  .fk { display: inline-flex; padding: 4px; border-radius: 7px; cursor: pointer; color: var(--accent); }
+  .fk:hover { background: var(--accent-bg); }
+  .vals { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+  .vals span { font: 600 11.5px "Inter", system-ui, sans-serif; padding: 2px 9px; border-radius: 99px; color: var(--vc); background: color-mix(in srgb, var(--vc) 11%, var(--panel)); border: 1px solid color-mix(in srgb, var(--vc) 28%, transparent); }
+  .vals span::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 5px; border-radius: 50%; background: var(--vc); vertical-align: 1px; }
+  .ex { font-size: 12px; white-space: nowrap; } .ex.made { color: var(--muted); font-style: italic; }
+  .def-bar { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .def-bar .tabs { margin-bottom: 0; }
+  .toggles { margin-left: auto; display: flex; gap: 6px; }
+  .tg { display: inline-flex; align-items: center; gap: 6px; padding: 6px 11px; border-radius: 9px; border: 1px solid var(--line); background: var(--panel); color: var(--muted); font-size: 12.5px; font-weight: 600; cursor: pointer; }
+  .tg svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; }
+  .tg.on { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, transparent); background: var(--accent-bg); }
+  .cols-table tr.crow { cursor: pointer; }
+  .cols-table tbody.field { cursor: pointer; }
+  .cols-table tbody.field.open tr.crow td { border-bottom-color: transparent; }
+  .cols-table tbody.field:hover tr:first-child td { box-shadow: inset 0 1.5px 0 color-mix(in srgb, var(--accent) 55%, transparent); }
+  .cols-table tbody.field:hover tr:last-child td { box-shadow: inset 0 -1.5px 0 color-mix(in srgb, var(--accent) 55%, transparent); }
+  .cols-table tbody.field:hover tr:first-child:last-child td { box-shadow: inset 0 1.5px 0 color-mix(in srgb, var(--accent) 55%, transparent), inset 0 -1.5px 0 color-mix(in srgb, var(--accent) 55%, transparent); }
+  .cols-table tr.crow-detail td { padding-top: 0; }
+  /* The description of a column runs across all the columns of the table, under the name. */
+  .cols-table tr.crow-desc td { padding-top: 0; border-top: 0 !important; }
+  .cols-table tbody.field tr:has(+ tr.crow-desc) td, .cols-table tbody.field tr.crow-desc:has(+ tr.crow-detail) td { border-bottom: 0 !important; }
+  .cols-table tr.crow-desc .cnote { margin-top: -4px; font-size: 12.5px; line-height: 1.45; max-width: none; }
+  .cdetail { display: flex; flex-wrap: wrap; gap: 6px 22px; padding: 8px 12px; border-radius: 9px; background: color-mix(in srgb, var(--accent-bg) 55%, transparent); font-size: 12.5px; }
+  .cdetail > div { display: flex; align-items: baseline; gap: 7px; }
+  .cdetail > div > span:first-child { font-size: 11px; font-weight: 600; color: var(--muted); }
+  .dflt-v { font-size: 12px; }
+  /* The possible values hang under the column name, with a guide line at the left. */
+  .cols-table .vals { margin: 6px 0 2px; padding-left: 18px; flex-direction: column; align-items: flex-start; gap: 5px; }
+  .view-help { margin: 0 0 10px; font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+  .view-help b { color: var(--text); }
+  .lg { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 6px; }
+  .lg.add { background: var(--ok-bg); color: var(--ok); }
+  .lg.edit { background: var(--accent-bg); color: var(--accent); }
+  .lg.del { background: color-mix(in srgb, var(--delete) 10%, var(--panel)); color: var(--delete); }
+  .nn { white-space: nowrap; }
+  .cols-table tr.row-add td { background: var(--ok-bg); }
+  .cols-table tr.row-del td { background: color-mix(in srgb, var(--delete) 8%, var(--panel)); }
+  .cols-table tr.row-edit td { background: var(--accent-bg); }
+  .optcount { margin-left: 8px; padding: 1px 9px; border: 1px solid transparent; border-radius: 7px; background: color-mix(in srgb, var(--accent-bg) 70%, var(--bg)); font: 500 12px "Inter", system-ui, sans-serif; line-height: 20px; color: var(--accent); cursor: pointer; vertical-align: 1px; transition: background-color .15s ease, border-color .15s ease; }
+  .optcount:hover, .optcount.on { background: var(--accent-bg); border-color: color-mix(in srgb, var(--accent) 35%, transparent); }
+  .cols-table tbody.field:not(:last-child) tr:last-child td { border-bottom: 1px solid var(--line); }
+  .kbadge { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 7px; }
+  .kbadge svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .kbadge.pk { color: #b45309; background: #fef3c7; box-shadow: inset 0 0 0 1px #fde68a; }
+  .kbadge.fkb { color: var(--accent); background: var(--accent-bg); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent); }
+  .fk:hover .kbadge.fkb { background: var(--accent); color: #fff; }
+  .fk { padding: 0; }
+  .tc-cols .kbadge { width: 18px; height: 18px; border-radius: 5px; } .tc-cols .kbadge svg { width: 11px; height: 11px; }
+  .ep-table summary { display: flex; align-items: center; gap: 10px; }
+  .ep-table .tlink { margin-left: auto; flex: none; border: 1px solid var(--line); background: var(--panel); color: var(--accent); font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 8px; cursor: pointer; }
+  .ep-table .tlink:hover { background: var(--accent-bg); }
+  .ep-table .view-help { margin: 10px 14px 8px; }
+  #modal.wide .modal-box { width: min(980px, 92vw); max-height: 86vh; }
+  #modal .tc-head { margin-bottom: 12px; padding-right: 40px; }
+  #modal .tlink { border: 1px solid var(--line); background: var(--panel); color: var(--accent); font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 8px; cursor: pointer; }
+  #modal .tc-head .tlink { margin-left: auto; border: 1px solid var(--line); background: var(--panel); color: var(--accent); font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 8px; cursor: pointer; }
+  #modal .def-bar .toggles { margin-left: 0; }
+  .cols-table tbody.field.hit td { background: color-mix(in srgb, var(--accent-bg) 70%, var(--panel)); }
+  .cons-h { margin-top: 26px; }
+  .ckind { font-size: 11.5px; font-weight: 700; padding: 2px 8px; border-radius: 6px; white-space: nowrap; background: var(--code-bg); color: var(--muted); }
+  .ckind.unique { background: #ede9fe; color: #6d28d9; } .ckind.check { background: #e0f2fe; color: #0369a1; } .ckind.fk_rule { background: #fee2e2; color: #b91c1c; }
+  .ccols { display: flex; flex-wrap: wrap; gap: 4px; } .ccols span { font: 600 12px "JetBrains Mono", monospace; padding: 1px 7px; border-radius: 6px; background: var(--code-bg); border: 1px solid var(--line); }
+  .cons-table td { vertical-align: middle; }
+  /* Same first-line height in all the cells of a column row, so that the texts line up. */
+  .cols-table tr.crow td { line-height: 24px; }
+  .cols-table tr.crow .cname { line-height: 24px; }
+  .cols-table tr.crow .nn { line-height: 16px; vertical-align: middle; margin-left: 0; }
+  .cols-table tr.crow td.kc { line-height: 0; }
+  .cols-table th.grip, .cols-table td.grip { width: 26px; padding-left: 4px; padding-right: 0; position: relative; }
+  .grip-h { display: inline-flex; width: 18px; height: 24px; align-items: center; justify-content: center; cursor: grab; color: var(--muted); opacity: 0; transition: opacity .15s ease; }
+  .grip-h svg { width: 14px; height: 14px; fill: currentColor; }
+  .cols-table tbody.field:hover .grip-h { opacity: .8; }
+  .cols-table th.trash-c, .cols-table td.trash-c { width: 34px; padding-left: 0; padding-right: 8px; text-align: right; }
+  .del-col { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; opacity: 0; transition: opacity .15s ease, background-color .15s ease; }
+  .del-col svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .cols-table tbody.field:hover .del-col { opacity: .75; } .del-col:hover { background: color-mix(in srgb, var(--delete) 12%, var(--panel)); color: var(--delete); opacity: 1 !important; }
+  .editable { border-radius: 5px; cursor: text; }
+  .cols-table.editing .editable:hover { box-shadow: 0 0 0 1px var(--line-strong); background: color-mix(in srgb, var(--panel) 60%, var(--bg)); }
+  .editable.block { display: block; }
+  .kc-edit { display: inline-flex; width: 24px; height: 24px; align-items: center; justify-content: center; cursor: pointer; }
+  .kc-empty { display: block; width: 24px; height: 24px; }
+  [data-null-toggle] { cursor: pointer; } [data-null-toggle]:hover { box-shadow: 0 0 0 1px currentColor; }
+  .inline-edit { font: 500 13px "JetBrains Mono", monospace; padding: 2px 6px; border: 1px solid var(--accent); border-radius: 6px; outline: 3px solid var(--accent-bg); min-width: 140px; max-width: 100%; box-sizing: border-box; }
+  textarea.inline-edit { width: 100%; min-height: 60px; font-family: "Inter", system-ui, sans-serif; }
+  tbody.dragging { opacity: .4; }
+  tbody.drop-before tr:first-child td { box-shadow: inset 0 3px 0 var(--accent) !important; }
+  tbody.drop-after tr:last-child td { box-shadow: inset 0 -3px 0 var(--accent) !important; }
+  .add-col { margin-top: 8px; border: 1px dashed var(--line-strong); background: transparent; color: var(--accent); font-weight: 600; font-size: 12.5px; padding: 6px 12px; border-radius: 8px; cursor: pointer; }
+  .add-col:hover { background: var(--accent-bg); }
+  .add-opts { font-size: 12px; }
+  .edit-bar { position: sticky; top: 96px; z-index: 4; display: flex; gap: 16px; align-items: flex-start; margin: 0 0 12px; padding: 12px 14px; border-radius: 12px; background: #fffbeb; border: 1px solid #fde68a; box-shadow: var(--shadow-md); }
+  .edit-bar ul { margin: 6px 0 0; padding-left: 18px; font-size: 12.5px; color: var(--text); }
+  .edit-bar .edit-actions { margin-left: auto; display: flex; gap: 8px; flex: none; }
+  button.kc-edit { border: 0; padding: 0; background: transparent; border-radius: 7px; cursor: pointer; }
+  .kc-edit.ghost .kbadge { opacity: 0; background: transparent; box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--muted); transition: opacity .15s ease; }
+  .cols-table tbody.field:hover .kc-edit.ghost .kbadge { opacity: .45; }
+  .cols-table tbody.field .kc-edit.ghost:hover .kbadge { opacity: 1; color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  .kc-edit:not(.ghost):hover .kbadge.pk { box-shadow: inset 0 0 0 1.5px #b45309; }
+  .fk-search { width: 100%; box-sizing: border-box; padding: 9px 12px; border: 1px solid var(--line-strong); border-radius: 10px; font: inherit; margin: 6px 0 10px; }
+  .fk-list { display: flex; flex-direction: column; gap: 2px; max-height: 52vh; overflow-y: auto; }
+  .fk-opt { display: grid; grid-template-columns: 24px 1fr auto; gap: 8px; align-items: center; text-align: left; padding: 6px 8px; border: 0; border-radius: 8px; background: transparent; cursor: pointer; font-size: 13px; }
+  .fk-opt:not(:has(.kbadge, .kc-empty)) { grid-template-columns: 1fr; }
+  .fk-opt:hover { background: var(--accent-bg); }
+  .fk-hint { margin: 6px 0 10px; font-size: 13px; }
+  .sug-list { display: flex; flex-direction: column; max-height: 46vh; overflow-y: auto; }
+  .sug-row { display: grid; grid-template-columns: minmax(150px, auto) 1fr auto; gap: 12px; align-items: center; padding: 6px 8px; border-radius: 8px; font-size: 13px; }
+  .sug-row:hover { background: color-mix(in srgb, var(--accent-bg) 60%, var(--bg)); }
+  .sug-why { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sug-add { border: 0; border-radius: 7px; padding: 3px 10px; background: color-mix(in srgb, var(--accent-bg) 70%, var(--bg)); color: var(--accent); font-weight: 600; font-size: 12px; cursor: pointer; }
+  .sug-add:hover { background: var(--accent-bg); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent); }
+  .sug-group { margin: 12px 0 4px; font-size: 11.5px; font-weight: 600; color: var(--muted); }
+  .sug-card .sug-row { padding-left: 0; }
+  .ep-form { display: flex; gap: 8px; margin: 6px 0 0; }
+  .ep-form select { flex: none; width: 104px; }
+  .ep-form select, .ep-form input { padding: 9px 10px; border: 1px solid var(--line-strong); border-radius: 10px; font: inherit; }
+  .ep-form input { flex: 1; font-family: "JetBrains Mono", monospace; font-size: 13px; }
+  .ep-tables { display: flex; flex-wrap: wrap; gap: 6px; }
+  .ep-t { border: 1px solid var(--line-strong); background: var(--panel); border-radius: 8px; padding: 3px 9px; font: 12.5px "JetBrains Mono", monospace; cursor: pointer; }
+  .ep-t.on { background: var(--accent-bg); border-color: var(--accent); color: var(--accent); }
+  /* The chips under a title have one height. Their width comes from the text. */
+  .chips > .chip { display: inline-flex; align-items: center; box-sizing: border-box; height: 24px; padding: 0 10px; font-size: 12px; line-height: 1; }
+  .q-thread { margin: 10px 0 12px; display: flex; flex-direction: column; gap: 8px; font-size: 13.5px; }
+  .q-thread > div { padding: 10px 12px; border-radius: 10px; }
+  .q-thread span { display: block; margin-bottom: 4px; font-size: 11.5px; font-weight: 700; color: var(--muted); }
+  .q-you { background: var(--accent-bg); align-self: flex-start; max-width: 85%; }
+  .q-reply { background: var(--bg); border: 1px solid var(--line); }
+  .q-reply p:first-child, .q-you p:first-child { margin-top: 0; } .q-reply p:last-child, .q-you p:last-child { margin-bottom: 0; }
+</style>
+</head>
+<body>
+<aside id="side">
+  <div class="side-head">
+    <div class="side-top"><h1>Backend builder</h1>
+      <button class="new-btn" id="new-request" title="Ask for a table, an endpoint or a requirement">+ New</button>
+      <button class="icon-btn col-toggle" id="toggle-list" data-tip="Make the list narrow (Alt + ←)"><svg viewBox="0 0 24 24"><polyline points="15 6 9 12 15 18"/></svg></button></div>
+    <select id="module-select" aria-label="Module"></select>
+    <div class="progress"><div id="progress-bar" style="width:0"></div></div>
+    <div class="side-meta"><span id="progress-text"></span><span id="module-state"></span></div>
+    <div class="narrow-module"><b id="narrow-title"></b><span id="narrow-count"></span></div>
+  </div>
+  <div class="list" id="list"></div>
+</aside>
+<div class="resizer" id="resizer" title="Drag to change the width. Double click: default width."></div>
+<main>
+  <div class="wrap" id="detail"></div></main>
+<div class="resizer" id="resizer-comments" title="Drag to change the width. Double click: default width."></div>
+<div id="comments-pane" role="complementary" aria-label="Comments"></div>
+<div id="popover" role="dialog" aria-label="Comment" hidden></div>
+<div id="hovercard" role="tooltip" hidden></div>
+<div id="modal" hidden><div class="modal-box" role="dialog" aria-label="Table"><button class="pop-close" data-modal-close="1" title="Close (Esc)">✕</button><div id="modal-body"></div></div></div>
+
+<script>
+const STATUS = { in_review: "Not reviewed", changes_requested: "Processing…", approved: "Approved", ready: "Reply to check" };
+// The look of an endpoint:
+// "processing": OpsAnalyst works on a request of David.
+// "ready": OpsAnalyst answered a comment of David, and David did not mark the answer as resolved.
+// "in_review": David did not review it yet (no answer waits for him).
+function look(endpoint) {
+  if (endpoint.status === "changes_requested") return "processing";
+  if (endpoint.status === "in_review" && endpoint.comments.some((c) => c.author === "david") && pendingReplies(endpoint.comments).length) return "ready";
+  return endpoint.status;
+}
+const lookLabel = (endpoint) => STATUS[look(endpoint) === "processing" ? "changes_requested" : look(endpoint)];
+const MODULE_STATUS = { empty: "No endpoints", in_review: "In review", validated: "Validated", sent_to_build: "Sent to build" };
+const EFFECT = { insert: "Inserts", update: "Updates", delete: "Deletes", read: "Reads" };
+const KIND = { comment: "commented", approve: "approved", changes: "asked for changes", update: "updated", request: "asked for something new", edit: "edited the endpoint" };
+const REQUEST = { table: "Table", endpoint: "Endpoint", requirement: "Requirement" };
+
+const state = { modules: [], module: null, selected: "__module__", drafts: {}, tables: {}, error: "", diff: null, jsonValues: {}, collapsedJson: {}, commentsOpen: false, pathOpen: true, followDrafts: {}, followOpen: null, diffIn: null, questionDrafts: {} };
+const $ = (id) => document.getElementById(id);
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+async function api(path, body) {
+  const options = body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {};
+  const response = await fetch(path, options);
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || "Error");
+  return data;
+}
+
+function json(value) {
+  const text = esc(JSON.stringify(value, null, 2));
+  return text.replace(/(&quot;(?:[^&\\]|\\.|&(?!quot;))*?&quot;)(\s*:)?|\b(true|false|null)\b|(-?\b\d+(?:\.\d+)?\b)/g,
+    (m, str, colon, bool, num) => str ? `<span class="${colon ? "k" : "s"}">${str}</span>${colon || ""}` : bool ? `<span class="b">${bool}</span>` : `<span class="n">${num}</span>`);
+}
+
+// A JSON example with its tools. The collapse state of each block is kept across renders.
+const ICON_CHEVRON = `<svg viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>`;
+const ICON_COPY = `<svg viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>`;
+const ICON_CHECK = `<svg viewBox="0 0 24 24"><polyline points="5 12 10 17 19 7"/></svg>`;
+function jsonBlock(value, key) {
+  state.jsonValues[key] = value;
+  const rows = JSON.stringify(value, null, 2).split("\n").length;
+  const long = rows > 5, collapsed = long && state.collapsedJson[key];
+  const toggle = long ? `<button data-json-toggle="${esc(key)}" title="${collapsed ? "Expandir" : "Colapsar"}" aria-label="${collapsed ? "Expandir" : "Colapsar"}">${ICON_CHEVRON}</button>` : "";
+  return `<div class="jsonbox ${collapsed ? "collapsed" : ""}"><div class="json-tools">${toggle}<button data-json-copy="${esc(key)}" title="Copy all the JSON" aria-label="Copy">${ICON_COPY}</button></div><pre>${json(value)}</pre></div>`;
+}
+
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return; } catch (e) { /* use the old way */ }
+  const area = document.createElement("textarea");
+  area.value = text; area.style.position = "fixed"; area.style.opacity = "0";
+  document.body.appendChild(area); area.select(); document.execCommand("copy"); area.remove();
+}
+
+// A date as "16 Dic, 10:45 p.m.": the day, the month with a capital letter, and the hour.
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+function when(iso) {
+  const d = new Date(iso);
+  const hour = d.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" });
+  return `${MONTHS[d.getMonth()]} ${d.getDate()}, ${hour}`;
+}
+
+// ---------------------------------------------------------------- data
+
+async function loadModules() {
+  state.modules = await api("/api/modules");
+  const select = $("module-select");
+  const wanted = location.hash.slice(1).split("/")[0] || select.value || (state.modules[0] && state.modules[0].id);
+  select.innerHTML = state.modules.map((m) => `<option value="${esc(m.id)}">${esc(m.title)} (${m.counts.approved}/${m.counts.total})</option>`).join("")
+    || "<option value=''>No modules</option>";
+  if (state.modules.some((m) => m.id === wanted)) select.value = wanted;
+  return select.value;
+}
+
+async function refresh(force) {
+  try {
+    const id = await loadModules();
+    if (!id) { state.module = null; render(); return; }
+    const listed = state.modules.find((m) => m.id === id);
+    if (!force && state.module && state.module.id === id && state.module.version === listed.version) return;
+    setModule(await api("/api/modules/" + id));
+  } catch (error) { /* The server is not there. The next cycle tries again. */ }
+}
+
+function setModule(module) {
+  const changedModule = !state.module || state.module.id !== module.id;
+  if (!changedModule) {
+    const thread = (m) => { const t = state.selected === "__module__" ? m : findItem(m, state.selected); return t ? t.comments : []; };
+    const old = new Set(thread(state.module).map((c) => c.id));
+    if (thread(module).some((c) => !old.has(c.id) && c.author === "analyst")) state.focusReply = true;
+  }
+  state.module = module;
+  if (changedModule) {
+    const [, fromHash, revHash] = location.hash.slice(1).split("/");
+    state.diff = revHash && /^r\d+$/.test(revHash) ? Number(revHash.slice(1)) : null;
+    const first = [...(module.tables || []), ...module.endpoints].find((e) => e.status !== "approved");
+    state.selected = findItem(module, fromHash) ? fromHash : first ? first.id : "__module__";
+    if (state.diff) setTimeout(() => { const panel = document.querySelector("#detail .diff"); if (panel) panel.scrollIntoView({ block: "center" }); }, 50);
+  } else if (state.selected !== "__module__" && !findItem(module, state.selected)) {
+    state.selected = "__module__";
+  }
+  render();
+  if (changedModule) centerSelected();
+}
+
+// The selected item goes to the middle of the list column (on a reload, and with Alt + ↑ / ↓),
+// but only when it is not fully visible. The sticky headers do not count as visible space.
+function centerSelected() {
+  const item = document.querySelector(`#list .item[data-id="${CSS.escape(state.selected)}"]`);
+  if (!item) return;
+  const list = $("list"), box = list.getBoundingClientRect(), r = item.getBoundingClientRect();
+  let top = box.top, bottom = box.bottom;
+  for (const h of list.querySelectorAll('.sec-head, [data-id="__module__"]')) {
+    const hr = h.getBoundingClientRect();
+    if (getComputedStyle(h).position !== "sticky" || hr.height === 0) continue;
+    if (hr.top <= box.top + 130 && hr.bottom > top && hr.top < r.top) top = Math.max(top, hr.bottom);
+    else if (hr.bottom >= box.bottom - 2 && hr.top > r.top) bottom = Math.min(bottom, hr.top);
+  }
+  if (r.top >= top && r.bottom <= bottom) return;
+  list.scrollTop += item.getBoundingClientRect().top - list.getBoundingClientRect().top - (list.clientHeight - item.offsetHeight) / 2;
+}
+
+async function loadTables(names) {
+  const missing = names.filter((n) => !(n in state.tables));
+  if (!missing.length) return;
+  Object.assign(state.tables, await api("/api/tables?names=" + missing.join(",")));
+  renderDetail();
+}
+
+// ---------------------------------------------------------------- render
+
+function render() { renderSide(); renderDetail(); }
+
+// Tables to review have the id "t:<name>". They have the same flow as endpoints.
+const isTableId = (id) => typeof id === "string" && id.startsWith("t:");
+function findItem(m, id) { return m.endpoints.find((e) => e.id === id) || (m.tables || []).find((e) => e.id === id) || null; }
+
+// An approved table that ops_local does not have yet shows "To build". Nobody builds it until the migration of the module starts,
+// so the page does not say "Building". It shows "Built" when ops_local has it.
+state.build = {};
+async function refreshBuild() {
+  if (!state.module || !(state.module.tables || []).length) return;
+  try {
+    const next = await api(`/api/modules/${state.module.id}/build-state`);
+    if (JSON.stringify(next) !== JSON.stringify(state.build)) { state.build = next; render(); }
+  } catch (error) { /* The next cycle tries again. */ }
+}
+setInterval(refreshBuild, 10000);
+const building = (table) => table.status === "approved" && state.build[table.id] === "pending";
+
+function renderSide() {
+  const module = state.module;
+  if (!module) { $("list").innerHTML = ""; $("progress-text").textContent = ""; $("module-state").textContent = ""; return; }
+  const c = module.counts;
+  $("progress-bar").style.width = c.total ? (100 * c.approved / c.total) + "%" : "0";
+  const full = c.total > 0 && c.approved === c.total, bar = $("progress-bar").parentElement;
+  if (full && !bar.classList.contains("full")) bar.classList.add("full"); else if (!full) bar.classList.remove("full");
+  $("progress-text").textContent = `${c.approved} of ${c.total} approved`;
+  $("narrow-title").textContent = module.title;
+  $("narrow-count").textContent = `${c.approved} of ${c.total}`;
+  $("module-state").textContent = MODULE_STATUS[module.status];
+  const openModule = module.comments.some((x) => x.author === "david" && !x.handled);
+  // "Module notes" is a fixed header too. A click shows the summary, the notes and the general comments.
+  let html = `<button class="sec-head notes ${state.selected === "__module__" ? "on" : ""}" data-id="__module__" title="${esc(module.title)}: summary, notes and general comments"><span class="dot ${openModule ? "changes_requested" : "approved"}"></span><span>Module notes</span><small>${openModule ? "Processing" : ""}</small></button>`;
+  // 2 sections: Tablas and Endpoints. A click on a header opens its section and closes the other.
+  // The headers stay at the top of the list, or at its bottom when the section is closed under the open one.
+  const tablesList = module.tables || [], missing = module.tables_missing || [];
+  // "none": both sections are closed. A click on the header of the open section closes it.
+  const section = state.section || (isTableId(state.selected) ? "tables" : "endpoints");
+  const tc = module.table_counts || { approved: 0, total: 0 };
+  const head = (key, title, count) => `<button class="sec-head ${section === key ? "open" : "closed"} ${key === "tables" ? "first" : "second"} ${section === "none" ? "flow" : ""}" data-section="${key}"><svg viewBox="0 0 24 24"><polyline points="9 6 15 12 9 18"/></svg><span>${title}</span><small>${count}</small></button>`;
+  html += head("tables", "Tables", `${tc.approved} of ${tc.total}`);
+  if (section === "tables") {
+    tablesList.forEach((table, index) => {
+      const spec = table.spec, work = building(table);
+      html += `<div class="item table-item ${state.selected === table.id ? "selected" : ""}" data-id="${esc(table.id)}" title="${esc(spec.name)}
+${esc(spec.summary || "")}
+${work ? "To build" : lookLabel(table)}">
+      <span class="dot ${work ? "processing" : look(table)}${state.justApproved === table.id ? " pop" : ""}"></span><span class="tname mono">${esc(spec.name)}</span>
+      <span class="num">T${index + 1}</span><span class="path">${(() => { const d = tableDiffKind(table); return `<span class="ktag ${d === "new" ? "new" : d === "none" ? "same" : "change"}">${{ new: "New", columns: "Change", constraints: "Change", none: "No changes" }[d]}`; })()}${work ? ", to build" : ""}</span></span><span class="tail mono">${esc(tail(spec.name))}</span></div>`;
+    });
+    // Only new or changed tables are listed. A table that the endpoints only read opens from the endpoint.
+    if (!tablesList.length) html += `<p class="muted sec-empty">No tables.</p>`;
+  }
+  html += head("endpoints", "Endpoints", `${module.counts.approved} of ${module.counts.total}`);
+  if (section === "endpoints") {
+    let group = null;
+    module.endpoints.forEach((endpoint, index) => {
+      const spec = endpoint.spec;
+      const label = spec.owner_module ? "Other modules" : (spec.group || "Endpoints");
+      if (label !== group) { html += `<div class="group">${esc(label)}</div>`; group = label; }
+      html += `<div class="item ${state.selected === endpoint.id ? "selected" : ""}" data-id="${esc(endpoint.id)}" title="${spec.method} ${esc(shortPath(spec.path))}
+  ${esc(spec.summary)}
+  ${lookLabel(endpoint)}">
+        <span class="dot ${look(endpoint)}${state.justApproved === endpoint.id ? " pop" : ""}"></span><span class="mrow"><span class="method mono ${spec.method}">${spec.method}</span><span class="ktag ${spec.change === "change" ? "change" : "new"}">${spec.change === "change" ? "Change" : "New"}</span></span>
+        <span class="num">${index + 1}</span><span class="path mono">${esc(shortPath(spec.path))}<small>${esc(spec.summary)}</small></span><span class="tail mono">${esc(tail(spec.path))}</span></div>`;
+    });
+  }
+  $("list").innerHTML = html;
+  state.justApproved = null;
+}
+
+const shortPath = (path) => path.replace(/^\/api\/v1\/businesses\/\{business_id\}/, "…");
+// The last 20 characters of a path, for the narrow list.
+const tail = (path) => path.length > 20 ? "…" + path.slice(-19) : path;
+
+function fieldsTable(fields, withRequired) {
+  if (!fields || !fields.length) return "";
+  return `<table><tr><th>Field</th><th>Type</th>${withRequired ? "<th></th>" : ""}<th>Description</th></tr>${fields.map((f) =>
+    `<tr><td class="mono">${esc(f.name)}</td><td class="mono">${esc(f.type)}</td>${withRequired ? `<td class="req">${f.required ? "required" : ""}</td>` : ""}<td>${esc(f.description)}</td></tr>`).join("")}</table>`;
+}
+
+// Two values are the same when their JSON is equal. A missing value, null, "" and [] are the same.
+const blank = (v) => v === undefined || v === null || v === "" || (Array.isArray(v) && !v.length);
+const same = (a, b) => (blank(a) && blank(b)) || JSON.stringify(a) === JSON.stringify(b);
+
+function section(title, key, endpoint, body) {
+  if (!body) return "";
+  const prev = endpoint.previous_spec;
+  const changed = prev && !same(prev[key], endpoint.spec[key]);
+  return `<h3>${title}${changed ? `<span class="changed">Changed in rev ${endpoint.revision}</span>` : ""}</h3>${body}`;
+}
+
+const RESOLVED_KEY = "epv.resolvedComments";
+state.resolved = new Set(JSON.parse(localStorage.getItem(RESOLVED_KEY) || "[]"));
+const resolvedKey = (c) => `${state.module.id}/${c.id}`;
+const isResolved = (c) => state.resolved.has(resolvedKey(c));
+function toggleResolved(commentId) {
+  const key = `${state.module.id}/${commentId}`;
+  if (state.resolved.has(key)) state.resolved.delete(key); else state.resolved.add(key);
+  localStorage.setItem(RESOLVED_KEY, JSON.stringify([...state.resolved]));
+  render();
+}
+
+// The header of a list of comments, with the button to mark all as resolved (or all as new).
+// Images in comments. The text keeps the mark ![imagen](images/<name>); the page shows the image.
+const IMAGE_MARK = /!\[imagen\]\(images\/([0-9a-f]{16}\.(?:png|jpg|gif|webp))\)/g;
+function richText(text) {
+  return esc(text).replace(IMAGE_MARK, (_, name) => `<a class="shot" href="/images/${name}" target="_blank" rel="noopener"><img src="/images/${name}" alt="Image" loading="lazy"></a>`);
+}
+function draftPreview() {
+  const box = $("draft-images"), draft = $("draft");
+  if (!box || !draft) return;
+  box.innerHTML = [...draft.value.matchAll(IMAGE_MARK)].map((m) => `<img src="/images/${m[1]}" alt="Image">`).join("");
+}
+// Paste an image from the clipboard: it goes to the server, and its mark goes in the box where the cursor is.
+async function pasteImages(event) {
+  const files = [...(event.clipboardData ? event.clipboardData.items : [])].filter((i) => i.kind === "file" && i.type.startsWith("image/")).map((i) => i.getAsFile());
+  if (!files.length) return;
+  event.preventDefault();
+  const draft = event.target, id = state.selected;
+  for (const file of files) {
+    const data = await new Promise((ok, fail) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = fail; r.readAsDataURL(file); });
+    try {
+      const { name } = await api("/api/images", { data });
+      const mark = `![imagen](images/${name})`, box = $("draft") || draft;
+      const at = box.selectionStart ?? box.value.length, end = box.selectionEnd ?? at;
+      const before = box.value.slice(0, at), sep = before && !before.endsWith("\n") ? "\n" : "";
+      box.value = before + sep + mark + "\n" + box.value.slice(end);
+      const caret = (before + sep + mark + "\n").length;
+      box.setSelectionRange(caret, caret);
+      state.drafts[id] = box.value; state.error = "";
+    } catch (error) { state.error = error.message || "The image could not be uploaded."; }
+  }
+  renderComments(); draftPreview();
+}
+
+function markAllButton(comments) {
+  comments = comments.filter((c) => c.author === "analyst");
+  if (!comments.length) return "";
+  const all = comments.every(isResolved);
+  return `<button class="resolve mark-all ${all ? "all" : ""}" data-mark-all="${all ? "new" : "resolved"}" title="${all ? "Mark all as new" : "Mark all as resolved"}" aria-label="${all ? "Mark all as new" : "Mark all as resolved"}">${ICON_CHECK}</button>`;
+}
+const ICON_COL = `<svg viewBox="0 0 24 24"><polyline points="15 6 9 12 15 18"/></svg>`;
+// When David sends a message, he has read the earlier answers of OpsAnalyst: they become resolved.
+function resolveRepliesOf(id) {
+  const module = state.module;
+  const target = id === "__module__" ? module : findItem(module, id);
+  if (!target) return;
+  for (const c of target.comments) if (c.author === "analyst") state.resolved.add(resolvedKey(c));
+  localStorage.setItem(RESOLVED_KEY, JSON.stringify([...state.resolved]));
+}
+function markAll(resolved) {
+  const module = state.module;
+  const endpoint = state.selected === "__module__" ? null : findItem(module, state.selected);
+  for (const c of (endpoint ? endpoint.comments : module.comments).filter((x) => x.author === "analyst")) {
+    const key = resolvedKey(c);
+    if (resolved) state.resolved.add(key); else state.resolved.delete(key);
+  }
+  localStorage.setItem(RESOLVED_KEY, JSON.stringify([...state.resolved]));
+  render();
+}
+
+function thread(comments, endpoint) {
+  if (!comments.length) return `<p class="muted">No comments.</p>`;
+  return `<div class="thread">${comments.map((c) => {
+    const hasDiff = endpoint && c.author === "analyst" && c.kind === "update" && c.revision > 1;
+    const done = c.author === "analyst" && isResolved(c);
+    return `<div data-cid="${esc(c.id)}" class="comment ${c.author} ${c.author === "david" && !c.handled ? "open" : ""} ${hasDiff ? "has-diff" : ""} ${done ? "resolved" : ""}" ${hasDiff ? `data-rev="${c.revision}" title="See before and now"` : ""}>
+    <header><b>${c.author === "david" ? "David" : "OpsAnalyst"}</b><span>${KIND[c.kind]}${c.request ? `: ${REQUEST[c.request].toLowerCase()}` : ""}</span>${c.revision ? `<span>rev ${c.revision}</span>` : ""}<span>${when(c.at)}</span>
+    ${c.author !== "analyst" ? "" : `<button class="resolve" data-resolve="${esc(c.id)}" title="${done ? "Mark as new" : "Mark as resolved"}" aria-label="${done ? "Mark as new" : "Mark as resolved"}">${ICON_CHECK}</button>`}
+    ${c.author === "david" && !c.handled ? "<span>Processing</span>" : ""}
+    ${hasDiff ? `<a class="difflink" href="#${state.module.id}/${endpoint.id}/r${c.revision}" data-rev="${c.revision}">See change: rev ${c.revision - 1} → rev ${c.revision}</a>` : ""}</header>${c.text ? `<p>${richText(c.text)}</p>` : ""}</div>
+    ${hasDiff && state.diff === c.revision && state.diffIn !== "card" ? diffPanel(endpoint, c.revision) : ""}`; }).join("")}</div>`;
+}
+
+// ---------------------------------------------------------------- change: before and after
+
+// The 4 parts that David compares. Each one gives the text of that part of a spec.
+const PARTS = [
+  ["Path", (s) => `${s.method} ${s.path}`],
+  ["Params", (s) => JSON.stringify({ path_params: s.path_params || [], query_params: s.query_params || [] }, null, 2)],
+  ["Body", (s) => s.body ? JSON.stringify(s.body, null, 2) : "No body"],
+  ["Response", (s) => JSON.stringify(s.response, null, 2)],
+];
+const OTHER = { summary: "Summary", permission: "Permission", tables: "Tables", rules: "Rules", errors: "Errors", liebre_api_calls: "Calls to the Liebre APIs", open_questions: "Open questions", group: "Group", owner_module: "Module", reason: "Reason" };
+
+// Align the lines of a and of b in rows. A row has the old line, the new line, or both when they are equal.
+function diffRows(a, b) {
+  const n = a.length, m = b.length, dp = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+  const rows = [];
+  let i = 0, j = 0;
+  while (i < n || j < m) {
+    if (i < n && j < m && a[i] === b[j]) rows.push({ left: a[i++], right: b[j++] });
+    else if (j >= m || (i < n && dp[i + 1][j] >= dp[i][j + 1])) rows.push({ left: a[i++], right: null, changed: true });
+    else rows.push({ left: null, right: b[j++], changed: true });
+  }
+  // Keep the changed rows and 3 rows around them. A gap becomes one row of dots.
+  const keep = rows.map((_, k) => rows.slice(Math.max(0, k - 3), k + 4).some((r) => r.changed));
+  const out = [];
+  rows.forEach((row, k) => { if (keep[k]) out.push(row); else if (!out.length || !out[out.length - 1].gap) out.push({ gap: true }); });
+  return out;
+}
+
+function diffColumn(rows, side) {
+  return rows.map((row) => {
+    if (row.gap) return `<span class="gap">⋯</span>`;
+    const line = row[side];
+    if (line === null) return `<span class="none"> </span>`;
+    return row.changed ? `<span class="${side === "left" ? "del" : "add"}">${esc(line) || " "}</span>` : `<span>${esc(line) || " "}</span>`;
+  }).join("");
+}
+
+// The card of the last revision, in the detail: what changed, before and now, a resolve check,
+// and a box for a follow-up question when the change is not right.
+function changeCard(endpoint) {
+  const r = endpoint.revision;
+  const update = [...endpoint.comments].reverse().find((c) => c.author === "analyst" && c.kind === "update" && c.revision === r);
+  const done = update && isResolved(update);
+  // A resolved change goes away from the detail. A click on the "Rev N" chip shows it again.
+  if (done && state.showCard !== endpoint.id) return "";
+  const open = state.diff === r && state.diffIn === "card";
+  const asking = state.followOpen === endpoint.id;
+  const draft = esc(state.followDrafts[endpoint.id] || "");
+  return `<section class="change-card ${done ? "resolved" : ""}">
+    <header>
+      <button class="cc-icon" ${update ? `data-goto-comment="${esc(update.id)}" title="See the comment of this revision"` : "disabled"}>${ICON_SPARK}</button>
+      <div class="cc-title"><b>Changes in rev ${r}</b><span>Rev ${r - 1} → rev ${r}${update ? ` <i>•</i> ${when(update.at)}` : ""}</span></div>
+    </header>
+    <div class="cc-text">${noteHtml(endpoint.change_note || "")}</div>
+    <div class="cc-actions">
+      <button class="cc-btn ${open ? "on" : ""}" data-card-diff="${r}">${ICON_DIFF}${open ? "Hide changes" : "See changes"}</button>
+      <button class="cc-btn ${asking ? "on" : ""}" data-follow="${esc(endpoint.id)}">${ICON_ASK}Follow up message</button>
+      ${update ? `<button class="cc-btn cc-solve ${done ? "on" : ""}" data-resolve="${esc(update.id)}">${ICON_CHECK}${done ? "Solved" : "Mark as solved"}</button>` : ""}
+    </div>
+    ${open ? diffPanel(endpoint, r) : ""}
+    ${asking ? `<div class="cc-follow"><textarea id="followup" placeholder="What is not correct in this change, or what do you want to ask?">${draft}</textarea>
+      <div class="buttons"><span class="spacer"></span><button class="btn" data-follow-cancel="1">Cancel</button><button class="btn approve" data-follow-send="1">Send message<kbd>Enter</kbd></button></div></div>` : ""}
+  </section>`;
+}
+const ICON_SPARK = `<svg viewBox="0 0 24 24"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M5.6 18.4l2.8-2.8M15.6 8.4l2.8-2.8"/></svg>`;
+const ICON_DIFF = `<svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M13 6h3a2 2 0 0 1 2 2v7.5"/><polyline points="15 3 12 6 15 9"/><path d="M11 18H8a2 2 0 0 1-2-2V8.5"/><polyline points="9 21 12 18 9 15"/></svg>`;
+const ICON_ASK = `<svg viewBox="0 0 24 24"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>`;
+
+// The note of a revision, with a hierarchy: the first line is the summary, a line "- x" is a point,
+// and "Regla N" goes to rule N of the endpoint.
+function noteHtml(text) {
+  const rule = (html) => html.replace(/\bRegla (\d+)\b/g, '<a class="ref" href="#rule-$1" data-rule="$1">Regla $1</a>');
+  const lines = text.split("\n");
+  let html = "", inList = false;
+  lines.forEach((line, i) => {
+    const point = /^\s*[-*]\s+/.test(line);
+    if (point && !inList) { html += "<ul>"; inList = true; }
+    if (!point && inList) { html += "</ul>"; inList = false; }
+    if (point) html += `<li>${rule(richText(line.replace(/^\s*[-*]\s+/, "")))}</li>`;
+    else if (line.trim()) html += i === 0 && lines.length > 1 ? `<p class="cc-lead">${rule(richText(line))}</p>` : `<p>${rule(richText(line))}</p>`;
+  });
+  return html + (inList ? "</ul>" : "");
+}
+
+// When an answer arrives: the last message of David is at the top of the comments column, complete,
+// and the answer is under it, as far as it fits.
+function showLastQuestion(comments) {
+  const pane = $("comments-pane"), last = [...comments].reverse().find((c) => c.author === "david");
+  if (!last) return;
+  const el = pane.querySelector(state.commentsOpen ? `[data-cid="${CSS.escape(last.id)}"]` : `[data-pop="${CSS.escape(last.id)}"]`);
+  if (!el) return;
+  const head = pane.querySelector(".comments-head"), top = head ? head.offsetHeight : 0;
+  const y = el.getBoundingClientRect().top - pane.getBoundingClientRect().top + pane.scrollTop - top - 8;
+  pane.scrollTop = Math.max(0, y);
+}
+
+// Show one comment in the comments column: wide, it goes to the comment and lights it; narrow, it opens it over the page.
+function showComment(id, from) {
+  if (!state.commentsOpen) {
+    const mini = document.querySelector(`#comments-pane [data-pop="${CSS.escape(id)}"]`);
+    state.pop = { id, top: (mini || from).getBoundingClientRect().top };
+    renderComments();
+    if (mini) document.querySelector(`#comments-pane [data-pop="${CSS.escape(id)}"]`).scrollIntoView({ block: "nearest", behavior: "smooth" });
+    return;
+  }
+  const el = document.querySelector(`#comments-pane [data-cid="${CSS.escape(id)}"]`);
+  if (!el) return;
+  el.scrollIntoView({ block: "center", behavior: "smooth" });
+  el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash");
+}
+
+// The open questions of OpsAnalyst, at the top of the detail. Each one has its own box to answer it.
+// An answer goes as a request for changes, with the question in the text, so that OpsAnalyst knows what it answers.
+const answerPrefix = (q) => `Respuesta a la pregunta abierta: "${q}"`;
+function questionsCard(endpoint) {
+  const questions = endpoint.spec.open_questions || [];
+  if (!questions.length) return "";
+  const sent = (q) => [...endpoint.comments].reverse().find((c) => c.author === "david" && !c.handled && c.text.startsWith(answerPrefix(q)));
+  const pendingCount = questions.filter((q) => !sent(q)).length;
+  // A question that is still open after an answer (for example "explain"): the answer of David and the reply
+  // of OpsAnalyst show under the question, in the same place, so that David can answer again there.
+  const thread = (q) => {
+    const list = endpoint.comments, i = list.map((c) => c.author === "david" && c.handled && c.text.startsWith(answerPrefix(q))).lastIndexOf(true);
+    if (i < 0) return "";
+    const reply = list.slice(i + 1).find((c) => c.author === "analyst" && c.kind !== "update");
+    if (!reply) return "";
+    return `<div class="q-thread"><div class="q-you"><span>You</span>${richText(list[i].text.slice(answerPrefix(q).length).trim())}</div>
+      <div class="q-reply"><span>OpsAnalyst</span>${richText(reply.text)}</div></div>`;
+  };
+  return `<section class="q-card">
+    <header><span class="q-icon">?</span><div class="cc-title"><b>Open questions</b><span>${pendingCount ? `${pendingCount} to answer` : "All answered. OpsAnalyst processes them"}</span></div></header>
+    <ol class="q-list">${questions.map((q, i) => {
+      const answered = sent(q);
+      return `<li class="q-item ${answered ? "answered" : ""}">
+        <div class="q-num">${i + 1}</div>
+        <div class="q-body"><p class="q-text">${rule(esc(q))}</p>
+        ${answered
+          ? `<div class="q-sent"><span>Your answer</span>${richText(answered.text.slice(answerPrefix(q).length).trim())}</div>
+             <div class="q-processing"><i></i>Processing. OpsAnalyst works on your answer. This page updates itself.</div>`
+          : `${thread(q)}<div class="q-answer"><textarea id="q-${i}" data-question="${i}" rows="1" placeholder="Your answer…">${esc(state.questionDrafts[`${endpoint.id}/${i}`] || "")}</textarea>
+             <button class="q-send" data-answer="${i}" title="Send answer (Enter)">${ICON_SEND}</button></div>`}
+        </div></li>`; }).join("")}</ol>
+  </section>`;
+}
+// True when all the open comments of David on this endpoint are answers to open questions.
+// Then the "Procesando" sign is in each question, and not in a separate note.
+function onlyAnswers(endpoint) {
+  const open = endpoint.comments.filter((c) => c.author === "david" && !c.handled);
+  return open.length > 0 && open.every((c) => c.text.startsWith("Respuesta a la pregunta abierta: "));
+}
+const rule = (html) => html.replace(/\bRegla (\d+)\b/g, '<a class="ref" href="#rule-$1" data-rule="$1">Regla $1</a>');
+const ICON_SEND = `<svg viewBox="0 0 24 24"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/></svg>`;
+async function answerQuestion(i) {
+  const id = state.selected, module = state.module, endpoint = findItem(module, id);
+  const q = (endpoint.spec.open_questions || [])[i], key = `${id}/${i}`;
+  const text = (state.questionDrafts[key] || "").trim();
+  if (!q || !text) { $(`q-${i}`) && $(`q-${i}`).focus(); return; }
+  try {
+    state.module = await api(`/api/modules/${module.id}/endpoints/${id}/request-changes`, { text: `${answerPrefix(q)}\n\n${text}` });
+    delete state.questionDrafts[key]; state.error = "";
+    resolveRepliesOf(id);
+    render();
+  } catch (error) { state.error = error.message; renderDetail(); }
+}
+
+// ---------------------------------------------------------------- tables to review
+
+const ICON_KEY = `<span class="kbadge pk" title="Primary key"><svg viewBox="0 0 24 24"><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"/><circle cx="16.5" cy="7.5" r=".6" fill="currentColor"/></svg></span>`;
+const colKey = (c) => JSON.stringify([c.type, !!c.null, !!c.pk, c.fk ? `${c.fk.table}.${c.fk.column || ""}` : "", c.values || [], c.default || ""]);
+
+// The rows of a comparison of 2 lists of columns, in the order of the new list. A removed column stays at its old place.
+function columnRows(before, after) {
+  const old = new Map(before.map((c) => [c.name, c])), now = new Set(after.map((c) => c.name)), rows = [];
+  let bi = 0;
+  for (const c of after) {
+    while (bi < before.length && !now.has(before[bi].name)) { rows.push({ kind: "del", col: before[bi] }); bi++; }
+    if (bi < before.length && before[bi].name === c.name) bi++;
+    const prev = old.get(c.name);
+    rows.push(!prev ? { kind: "add", col: c } : colKey(prev) === colKey(c) ? { kind: "same", col: c } : { kind: "edit", col: c, prev });
+  }
+  for (; bi < before.length; bi++) if (!now.has(before[bi].name)) rows.push({ kind: "del", col: before[bi] });
+  return rows;
+}
+
+const ICON_LINK = `<span class="kbadge fkb"><svg viewBox="0 0 24 24"><path d="M9 17H7A5 5 0 0 1 7 7h2"/><path d="M15 7h2a5 5 0 1 1 0 10h-2"/><line x1="8" x2="16" y1="12" y2="12"/></svg></span>`;
+// A stable color for each possible value, so that the values are easy to tell apart.
+const VALUE_COLORS = ["#4f46e5", "#0e9f6e", "#c27803", "#d61f69", "#0891b2", "#7e3af2", "#e3530d"];
+const valueColor = (v) => VALUE_COLORS[[...String(v)].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) >>> 0, 7) % VALUE_COLORS.length];
+function valueTags(c) {
+  return c.values && c.values.length ? `<div class="vals">${c.values.map((v, i) => `<span style="--vc:${VALUE_COLORS[i % VALUE_COLORS.length]}">${esc(v)}</span>`).join("")}</div>` : "";
+}
+// An example for a column: the one that OpsAnalyst gives, or one made from the type.
+function exampleOf(c) {
+  if (c.example !== undefined) return { text: typeof c.example === "string" ? c.example : JSON.stringify(c.example), made: false };
+  const type = c.type.toLowerCase();
+  let v;
+  if (c.values && c.values.length) v = c.values[0];
+  else if (type === "uuid") v = "3f6c2a9e-…";
+  else if (type.startsWith("bool")) v = "true";
+  else if (type.startsWith("timestamp")) v = "2026-12-17T10:30:00Z";
+  else if (type === "date") v = "2026-12-17";
+  else if (/^(numeric|decimal)/.test(type)) v = "12.500000";
+  else if (/int/.test(type)) v = "3";
+  else if (/json/.test(type)) v = "{}";
+  else if (c.fk) v = c.fk.table === "business" ? "bu-12" : "3f6c2a9e-…";
+  else if (/_by$/.test(c.name)) v = "us-7";
+  else v = c.name.replace(/_/g, " ");
+  return { text: v, made: true };
+}
+const nullTag = (c, edit) => `<span class="nn ${c.null ? "opt" : "req"}" ${edit ? `data-null-toggle="1" title="Click: change to ${c.null ? "NOT NULL" : "NULL"}"` : ""}>${c.null ? "NULL" : "NOT NULL"}</span>`;
+const ed = (edit, field, html, cls = "") => edit ? `<span class="editable ${cls}" data-edit="${field}" title="Double click: edit">${html}</span>` : html;
+const typeCell = (c, edit) => ed(edit, "type", `<span class="ctype mono">${esc(c.type)}</span>`);
+const defaultHtml = (c, edit) => ed(edit, "default", c.default ? `<code class="dflt-v">${esc(c.default)}</code>` : `<span class="muted">None</span>`);
+const exampleHtml = (c, edit) => { const ex = exampleOf(c); return ed(edit, "example", `<code class="ex ${ex.made ? "made" : ""}" title="${ex.made ? "Example made from the type" : "Example from OpsAnalyst"}">${esc(ex.text)}</code>`); };
+const descHtml = (c, edit) => ed(edit, "note", c.note ? esc(c.note) : `<span class="muted">No description.</span>`);
+// A click on "3 options" shows only the options of the field. A click on the rest of the row shows all its details.
+state.optRows = new Set();
+function nameCell(c, open, key, edit) {
+  const optOpen = state.optRows.has(key);
+  const count = c.values && c.values.length && !open
+    ? `<button class="optcount ${optOpen ? "on" : ""}" data-opt="${esc(key)}" title="${optOpen ? "Hide the options" : "Show only the options"}">${c.values.length} ${c.values.length === 1 ? "option" : "options"}</button>` : "";
+  const tags = open || optOpen ? (c.values && c.values.length ? ed(edit, "values", valueTags(c), "block") : "") : "";
+  return `<span class="cname">${ed(edit, "name", esc(c.name))}${count}</span>${tags}`;
+}
+// In an editable table, a click on PK adds the column to the primary key (or removes it), after a confirm.
+// A click on an empty FK opens a picker of a table and a column. A click on a FK opens the table; a double click changes the link.
+const pkCell = (c, edit) => edit ? `<button class="kc-edit ${c.pk ? "" : "ghost"}" data-pk-toggle="1" title="${c.pk ? "Remove from the primary key" : "Add to the primary key"}">${ICON_KEY}</button>` : c.pk ? ICON_KEY : "";
+const fkCell = (c, edit) => {
+  if (c.fk) {
+    const icon = `<span class="fk" data-fk-table="${esc(c.fk.table)}" data-fk-column="${esc(c.fk.column || "")}" aria-label="${esc(c.fk.table)}">${ICON_LINK}</span>`;
+    return edit ? `<span class="kc-edit" data-fk-pick-dbl="1" title="Click: open ${esc(c.fk.table)}. Double click: change the link">${icon}</span>` : icon;
+  }
+  return edit ? `<button class="kc-edit ghost" data-fk-pick="1" title="Link to a column of another table">${ICON_LINK}</button>` : "";
+};
+const ICON_TRASH = `<svg viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/></svg>`;
+const ICON_GRIP = `<svg viewBox="0 0 24 24"><circle cx="9" cy="6" r="1.4"/><circle cx="15" cy="6" r="1.4"/><circle cx="9" cy="12" r="1.4"/><circle cx="15" cy="12" r="1.4"/><circle cx="9" cy="18" r="1.4"/><circle cx="15" cy="18" r="1.4"/></svg>`;
+
+// A table of columns. With the rows of a comparison, each row shows if it is new, changed or removed.
+// The toggles show the descriptions, the defaults and the examples of all the rows.
+// A click on a row shows the details of that row only.
+// With edit: drag the grip to change the order, click NULL / NOT NULL to change it, double click any value to edit it.
+state.openRows = new Set();
+function columnsTable(cols, rows, prefix = state.selected, hit = "", edit = false) {
+  rows = rows || cols.map((c) => ({ kind: "same", col: c }));
+  if (!rows.length) return `<p class="muted">No columns.</p>`;
+  const edited = (r, part) => r.kind === "edit" && part(r.prev) !== part(r.col);
+  const anyMark = rows.some((r) => r.kind !== "same");
+  const lead = (anyMark ? 1 : 0) + (edit ? 1 : 0);
+  const width = 5 + lead + (state.showDefaults ? 1 : 0) + (state.showExamples ? 1 : 0);
+  return `<table class="cols-table ${edit ? "editing" : ""}"><thead><tr>${edit ? "<th class='grip'></th>" : ""}${anyMark ? "<th></th>" : ""}<th class="kc" title="Primary key">PK</th><th class="kc" title="Foreign key">FK</th><th>Column</th><th>Type</th><th>Null</th>${state.showDefaults ? "<th>Default</th>" : ""}${state.showExamples ? "<th>Example</th>" : ""}${edit ? "<th class='trash-c'></th>" : ""}</tr></thead>${rows.map((r) => {
+    const c = r.col, mark = { add: "+", del: "−", edit: "~", same: "" }[r.kind];
+    const key = `${prefix}/${c.name}`, open = state.openRows.has(key);
+    const e = edit && r.kind !== "del";
+    const old = (part, html) => edited(r, part) ? `<div class="was">${html(r.prev)}</div>` : "";
+    const extra = [
+      !state.showDefaults ? `<div><span>Default</span>${defaultHtml(c, e)}</div>` : "",
+      !state.showExamples ? `<div><span>Example</span>${exampleHtml(c, e)}</div>` : "",
+      !state.showDesc && !c.note ? `<div><span>Description</span>${descHtml(c, e)}</div>` : "",
+      // A column with no list of values: in an editable table, a double click here adds the allowed values.
+      e && !(c.values && c.values.length) ? `<div><span>Allowed values</span>${ed(e, "values", `<span class="muted">Any</span>`)}</div>` : "",
+    ].filter(Boolean).join("");
+    return `<tbody class="field ${open ? "open" : ""} ${c.name === hit ? "hit" : ""}" data-row="${esc(key)}" ${e ? `data-col="${esc(c.name)}"` : ""} title="Click: show or hide the details${e ? ". Double click a value: edit it" : ""}"><tr class="row-${r.kind} ${c.null ? "opt" : "req"} crow">${edit ? `<td class="grip">${e ? `<span class="grip-h" draggable="true" title="Drag: change the order">${ICON_GRIP}</span>` : ""}</td>` : ""}${anyMark ? `<td class="mark">${mark}</td>` : ""}
+      <td class="kc">${pkCell(c, e)}${old((x) => !!x.pk, (x) => x.pk ? "PK" : "no PK")}</td>
+      <td class="kc">${fkCell(c, e)}${old((x) => x.fk ? x.fk.table + "." + x.fk.column : "", (x) => x.fk ? "→ " + esc(x.fk.table) : "no FK")}</td>
+      <td>${nameCell(c, open, key, e)}${old((x) => JSON.stringify(x.values || []), valueTags)}</td>
+      <td>${typeCell(c, e)}${old((x) => x.type, (x) => typeCell(x))}</td>
+      <td>${nullTag(c, e)}${old((x) => !!x.null, (x) => nullTag(x))}</td>
+      ${state.showDefaults ? `<td>${c.default || e ? defaultHtml(c, e) : ""}${old((x) => x.default || "", (x) => defaultHtml(x))}</td>` : ""}
+      ${state.showExamples ? `<td>${exampleHtml(c, e)}</td>` : ""}${edit ? `<td class="trash-c">${e ? `<button class="del-col" data-del-col="${esc(c.name)}" title="Remove the column">${ICON_TRASH}</button>` : ""}</td>` : ""}</tr>
+      ${(state.showDesc || open) && c.note ? `<tr class="crow-desc ${c.null ? "opt" : "req"}">${"<td></td>".repeat(lead)}<td></td><td></td><td colspan="${width - 2 - lead}"><div class="cnote">${ed(e, "note", esc(c.note), "block")}</div></td></tr>` : ""}
+      ${open && extra ? `<tr class="crow-detail ${c.null ? "opt" : "req"}">${"<td></td>".repeat(lead)}<td></td><td></td><td colspan="${width - 2 - lead}"><div class="cdetail">${extra}</div></td></tr>` : ""}</tbody>`; }).join("")}</table>
+    ${edit ? `<button class="add-col" data-add-col="1">+ Add column</button>` : ""}`;
+}
+
+// ---- David edits a table. The edits stay in a draft in this tab until he sends them to OpsAnalyst.
+state.tableEdits = (() => { try { return JSON.parse(sessionStorage.getItem("epv.tableEdits") || "{}"); } catch (e) { return {}; } })();
+const saveEdits = () => sessionStorage.setItem("epv.tableEdits", JSON.stringify(state.tableEdits));
+const cleanSpec = (spec) => ({ ...spec, columns: spec.columns.map(({ __orig, ...c }) => c) });
+function draftOf(table, create) {
+  if (!state.tableEdits[table.id] && create) {
+    const copy = JSON.parse(JSON.stringify(table.spec));
+    copy.columns.forEach((c) => { c.__orig = c.name; });
+    state.tableEdits[table.id] = { revision: table.revision, spec: copy };
+  }
+  const d = state.tableEdits[table.id];
+  if (d && d.revision !== table.revision) { delete state.tableEdits[table.id]; saveEdits(); return null; }
+  return d ? d.spec : null;
+}
+const FIELD_LABEL = { type: "type", null: "null", pk: "primary key", fk: "foreign key", values: "options", default: "default", note: "description", example: "example" };
+function fmtField(field, v) {
+  if (field === "null") return v ? "NULL" : "NOT NULL";
+  if (field === "pk") return v ? "yes" : "no";
+  if (field === "fk") return v ? `${v.table}.${v.column || ""}` : "none";
+  if (field === "values") return v && v.length ? v.join(", ") : "none";
+  return v === undefined || v === null || v === "" ? "none" : String(v);
+}
+// The list of edits, for the message to OpsAnalyst.
+function editLines(table, draft) {
+  const orig = table.spec.columns, byName = new Map(orig.map((c) => [c.name, c])), lines = [];
+  const kept = new Set(draft.columns.map((c) => c.__orig).filter(Boolean));
+  for (const c of draft.columns) {
+    if (!c.__orig) { lines.push(`- Add column ${c.name} (${c.type}, ${c.null ? "NULL" : "NOT NULL"})`); continue; }
+    const o = byName.get(c.__orig);
+    if (c.name !== o.name) lines.push(`- Rename ${o.name} to ${c.name}`);
+    for (const f of Object.keys(FIELD_LABEL)) {
+      const a = o[f], b = c[f];
+      if (JSON.stringify(a ?? null) !== JSON.stringify(b ?? null) && !(f === "null" && !!a === !!b) && !(f === "pk" && !!a === !!b))
+        lines.push(`- ${c.name}: ${FIELD_LABEL[f]} ${fmtField(f, a)} → ${fmtField(f, b)}`);
+    }
+  }
+  for (const o of orig) if (!kept.has(o.name)) lines.push(`- Remove column ${o.name}`);
+  const before = orig.map((c) => c.name).filter((n) => kept.has(n)), after = draft.columns.map((c) => c.__orig).filter(Boolean);
+  if (before.join() !== after.join()) lines.push(`- New order of the columns: ${draft.columns.map((c) => c.name).join(", ")}`);
+  return lines;
+}
+function editBar(table, draft) {
+  const lines = editLines(table, draft);
+  if (!lines.length) return "";
+  return `<div class="edit-bar"><div><b>${lines.length} ${lines.length === 1 ? "edit" : "edits"} not sent</b><ul>${lines.map((l) => `<li>${esc(l.slice(2))}</li>`).join("")}</ul></div>
+    <div class="edit-actions"><button class="btn" data-edit-discard="1">Discard</button><button class="btn approve" data-edit-send="1">Send to OpsAnalyst</button></div></div>`;
+}
+function setField(table, name, field, raw) {
+  const draft = draftOf(table, true), c = draft.columns.find((x) => x.name === name);
+  if (!c) return;
+  const v = raw.trim();
+  if (field === "name") { if (!/^[a-z][a-z0-9_]*$/.test(v)) { alert("A name has lower case letters, digits and _."); return; } if (v !== c.name && draft.columns.some((x) => x.name === v)) { alert("The table already has that name."); return; } c.name = v; }
+  else if (field === "type") { if (v) c.type = v; }
+  else if (field === "values") { const list = v.split(",").map((x) => x.trim()).filter(Boolean); if (list.length) c.values = list; else delete c.values; }
+  else if (field === "fk") { if (!v) delete c.fk; else { const [t, col] = v.split("."); c.fk = { table: t.trim(), column: (col || "").trim() || `${t.trim()}_id` }; } }
+  else if (["default", "note", "example"].includes(field)) { if (v) c[field] = v; else delete c[field]; }
+  saveEdits(); renderDetail();
+}
+function editValue(c, field) {
+  if (field === "values") return (c.values || []).join(", ");
+  if (field === "fk") return c.fk ? `${c.fk.table}.${c.fk.column || ""}` : "";
+  if (field === "example") return c.example ?? "";
+  return c[field] ?? "";
+}
+const currentTable = () => isTableId(state.selected) ? findItem(state.module, state.selected) : null;
+// Double click: an input in place of the value. Enter or a click out saves it, Escape cancels.
+document.addEventListener("dblclick", (event) => {
+  const fkDbl = event.target.closest("#detail .cols-table.editing [data-fk-pick-dbl]");
+  if (fkDbl) { clearTimeout(rowClickTimer); $("modal").hidden = true; openFkPicker(fkDbl.closest("tbody[data-col]").dataset.col); return; }
+  const table = currentTable(), field = event.target.closest("#detail .cols-table.editing [data-edit]");
+  if (!table || !field) return;
+  clearTimeout(rowClickTimer);
+  const name = field.closest("tbody[data-col]").dataset.col, draft = draftOf(table, true), c = draft.columns.find((x) => x.name === name);
+  const f = field.dataset.edit, long = f === "note";
+  const input = document.createElement(long ? "textarea" : "input");
+  input.className = "inline-edit"; input.value = editValue(c, f);
+  input.placeholder = { fk: "table.column (empty: none)", values: "value 1, value 2 (empty: none)", default: "empty: none", example: "empty: made from the type" }[f] || "";
+  field.replaceWith(input); input.focus(); input.select();
+  let done = false;
+  const finish = (save) => { if (done) return; done = true; input.blur(); if (save) setField(table, name, f, input.value); else renderDetail(); };
+  input.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); finish(true); } if (e.key === "Escape") finish(false); });
+  input.addEventListener("blur", () => finish(true));
+  input.addEventListener("click", (e) => e.stopPropagation());
+});
+// Drag the grip of a row to put the column in another place.
+let dragName = null;
+document.addEventListener("dragstart", (event) => {
+  const grip = event.target.closest && event.target.closest(".grip-h");
+  if (!grip) return;
+  dragName = grip.closest("tbody[data-col]").dataset.col;
+  event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", dragName);
+  grip.closest("tbody").classList.add("dragging");
+});
+document.addEventListener("dragover", (event) => {
+  const body = dragName && event.target.closest && event.target.closest(".cols-table.editing tbody[data-col]");
+  document.querySelectorAll(".drop-before, .drop-after").forEach((x) => x.classList.remove("drop-before", "drop-after"));
+  if (!body) return;
+  event.preventDefault();
+  const r = body.getBoundingClientRect();
+  body.classList.add(event.clientY < r.top + r.height / 2 ? "drop-before" : "drop-after");
+});
+document.addEventListener("drop", (event) => {
+  const body = dragName && event.target.closest && event.target.closest(".cols-table.editing tbody[data-col]");
+  if (!body) return;
+  event.preventDefault();
+  const table = currentTable(), draft = draftOf(table, true), target = body.dataset.col;
+  const after = body.classList.contains("drop-after"), moving = draft.columns.find((c) => c.name === dragName);
+  if (moving && target !== dragName) {
+    draft.columns = draft.columns.filter((c) => c !== moving);
+    const i = draft.columns.findIndex((c) => c.name === target);
+    draft.columns.splice(after ? i + 1 : i, 0, moving);
+    saveEdits();
+  }
+  dragName = null; renderDetail();
+});
+document.addEventListener("dragend", () => { dragName = null; document.querySelectorAll(".dragging, .drop-before, .drop-after").forEach((x) => x.classList.remove("dragging", "drop-before", "drop-after")); });
+let rowClickTimer = null, fkTimer = null;
+// The foreign key picker: search a table, then click the column to link.
+let tableNames = null;
+async function openFkPicker(colName) {
+  clearTimeout(fkTimer);
+  if (!tableNames) tableNames = await fetch("/api/table-names").then((r) => r.json()).catch(() => []);
+  const names = [...new Set([...tableNames, ...(state.module.tables || []).map((t) => t.spec.name)])].sort();
+  state.fkPick = { col: colName, table: null, query: "", names };
+  renderFkPicker();
+  $("modal").classList.add("wide"); $("modal").hidden = false;
+  $("fk-search") && $("fk-search").focus();
+}
+async function renderFkPicker() {
+  const p = state.fkPick, table = currentTable(), c = draftOf(table, true).columns.find((x) => x.name === p.col);
+  let body;
+  if (!p.table) {
+    const list = p.names.filter((n) => n.includes(p.query.toLowerCase())).slice(0, 60);
+    body = `<input id="fk-search" class="fk-search" placeholder="Search a table…" value="${esc(p.query)}">
+      <div class="fk-list">${list.map((n) => `<button class="fk-opt" data-fk-table-pick="${esc(n)}"><span class="mono">${esc(n)}</span></button>`).join("") || `<p class="muted">No tables.</p>`}</div>`;
+  } else {
+    const info = await tableInfo(p.table);
+    body = `<button class="tlink" data-fk-back="1">← Tables</button>
+      <p class="muted fk-hint">Click the column of <b class="mono">${esc(p.table)}</b> that <b class="mono">${esc(p.col)}</b> points to.</p>
+      <div class="fk-list">${(info ? info.columns : []).map((x) => `<button class="fk-opt" data-fk-col-pick="${esc(x.name)}">${x.pk ? ICON_KEY : "<i class='kc-empty'></i>"}<span class="mono">${esc(x.name)}</span><span class="mono muted">${esc(x.type)}</span></button>`).join("")}</div>`;
+  }
+  $("modal-body").innerHTML = `<h2 class="new-title">Foreign key of ${esc(p.col)}</h2>
+    ${c && c.fk ? `<p class="muted fk-hint">Now: → <span class="mono">${esc(c.fk.table)}.${esc(c.fk.column || "")}</span> <button class="tlink" data-fk-remove="1">Remove the link</button></p>` : ""}${body}`;
+  const s = $("fk-search");
+  if (s) { s.focus(); s.setSelectionRange(s.value.length, s.value.length); s.addEventListener("input", () => { p.query = s.value; renderFkPicker(); }); }
+}
+function setFk(fk) {
+  const table = currentTable(), c = draftOf(table, true).columns.find((x) => x.name === state.fkPick.col);
+  if (fk) c.fk = fk; else delete c.fk;
+  saveEdits(); state.fkPick = null; $("modal").hidden = true; renderDetail();
+}
+async function sendTableEdits() {
+  const table = currentTable(), draft = draftOf(table, false);
+  if (!draft) return;
+  const lines = editLines(table, draft);
+  try {
+    setModule(await api(`/api/modules/${state.module.id}/tables/${table.id}/edit`, { spec: cleanSpec(draft), text: `Edited in the table view:\n${lines.join("\n")}` }));
+    delete state.tableEdits[table.id]; saveEdits(); render();
+  } catch (error) { alert(error.message); }
+}
+
+function tableToggles() {
+  const btn = (key, label, icon) => `<button class="tg ${state[key] ? "on" : ""}" data-toggle="${key}" title="Show the ${label.toLowerCase()} of all the columns">${icon}<span>${label}</span></button>`;
+  return `<div class="toggles">${btn("showDesc", "Descriptions", `<svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>`)}${btn("showDefaults", "Defaults", `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>`)}${btn("showExamples", "Examples", `<svg viewBox="0 0 24 24"><path d="M4 4h16v16H4z"/><path d="M4 10h16M10 10v10"/></svg>`)}</div>`;
+}
+state.showDesc = localStorage.getItem("epv.showDesc") === "1";
+// The options of a field show with its other details, on a click on the row. There is no toggle for them only.
+state.showValues = false;
+state.showDefaults = localStorage.getItem("epv.showDefaults") === "1";
+state.showExamples = localStorage.getItem("epv.showExamples") === "1";
+
+function rowsSummary(rows) {
+  const n = (k) => rows.filter((r) => r.kind === k).length, parts = [];
+  if (n("add")) parts.push(`${n("add")} ${n("add") === 1 ? "new column" : "new columns"}`);
+  if (n("edit")) parts.push(`${n("edit")} ${n("edit") === 1 ? "column changed" : "columns changed"}`);
+  if (n("del")) parts.push(`${n("del")} ${n("del") === 1 ? "column removed" : "columns removed"}`);
+  return parts;
+}
+
+// ---- constraints: unique, index, check and delete rules. They show in their own section, under the columns.
+const CKIND = { unique: "Unique", index: "Index", check: "Check", fk_rule: "On delete" };
+const consKey = (c) => `${c.kind}:${(c.columns || []).join(",")}`;
+const consBody = (c) => JSON.stringify([c.where || "", c.expression || "", c.references || "", c.on_delete || ""]);
+function consRows(before, after) {
+  // A table published without "constraints" does not propose a change to them.
+  if (!after) return (before || []).map((c) => ({ kind: "same", col: c }));
+  const old = new Map((before || []).map((c) => [consKey(c), c])), now = new Set(after.map(consKey)), rows = [];
+  for (const c of after) { const prev = old.get(consKey(c)); rows.push(!prev ? { kind: "add", col: c } : consBody(prev) === consBody(c) ? { kind: "same", col: c } : { kind: "edit", col: c, prev }); }
+  for (const c of before || []) if (!now.has(consKey(c))) rows.push({ kind: "del", col: c });
+  // The changes go first, so that they are not lost under the constraints that stay.
+  const order = { add: 0, edit: 1, del: 2, same: 3 };
+  return rows.sort((a, b) => order[a.kind] - order[b.kind]);
+}
+function consRule(c) {
+  if (c.kind === "check") return `<code>${esc((c.expression || "").replace(/^CHECK \((.*)\)$/s, "$1"))}</code>`;
+  if (c.kind === "fk_rule") return `→ <span class="mono">${esc(c.references)}</span>: <b>${esc(c.on_delete)}</b>`;
+  return c.where ? `Only where <code>${esc(c.where)}</code>` : `<span class="muted">All rows</span>`;
+}
+function constraintsTable(rows) {
+  if (!rows.length) return `<p class="muted">No constraints.</p>`;
+  const anyMark = rows.some((r) => r.kind !== "same");
+  return `<table class="cols-table cons-table"><thead><tr>${anyMark ? "<th></th>" : ""}<th>Kind</th><th>Columns</th><th>Rule</th></tr></thead><tbody>${rows.map((r) => {
+    const c = r.col, mark = { add: "+", del: "−", edit: "~", same: "" }[r.kind];
+    return `<tr class="row-${r.kind}">${anyMark ? `<td class="mark">${mark}</td>` : ""}<td><span class="ckind ${c.kind}">${CKIND[c.kind]}</span></td>
+      <td><div class="ccols">${(c.columns || []).map((x) => `<span>${esc(x)}</span>`).join("")}</div></td>
+      <td>${consRule(c)}${r.kind === "edit" ? `<div class="was">${consRule(r.prev)}</div>` : ""}${c.note ? `<small class="cnote">${esc(c.note)}</small>` : ""}</td></tr>`; }).join("")}</tbody></table>`;
+}
+function consSummary(rows) {
+  const n = (k) => rows.filter((r) => r.kind === k).length, parts = [];
+  if (n("add")) parts.push(`${n("add")} new`); if (n("edit")) parts.push(`${n("edit")} changed`); if (n("del")) parts.push(`${n("del")} removed`);
+  return parts;
+}
+// What a table proposes: columns, constraints, both or nothing.
+function tableDiffKind(table) {
+  if (table.change === "new") return "new";
+  const cols = columnRows(table.before || [], table.spec.columns).some((r) => r.kind !== "same");
+  const cons = consRows(table.before_constraints, table.spec.constraints).some((r) => r.kind !== "same");
+  return cols ? "columns" : cons ? "constraints" : "none";
+}
+
+// The change of a table from one revision to the next, in this review.
+function tableRevisionDiff(before, after) {
+  const rows = columnRows(before.columns || [], after.columns || []);
+  const parts = rowsSummary(rows);
+  if (!same(before.summary, after.summary)) parts.push("Summary");
+  if (!same(before.open_questions, after.open_questions)) parts.push("Open questions");
+  const cons = consRows(before.constraints || [], after.constraints || []).filter((r) => r.kind !== "same");
+  if (cons.length) parts.push(`Constraints: ${consSummary(cons).join(", ")}`);
+  const head = parts.length
+    ? `<div class="dsum"><b>What changed in the table</b><div class="dchips">${parts.map((x) => `<span>${esc(x)}</span>`).join("")}</div></div>`
+    : `<div class="dsum"><b>The table did not change in this revision.</b><span class="muted">Only the note of OpsAnalyst changed.</span></div>`;
+  const changed = rows.filter((r) => r.kind !== "same");
+  return head + (changed.length ? `<div class="dblock">${columnsTable([], changed)}</div>` : "");
+}
+
+// The detail of a table to review.
+function tableDetail(table) {
+  const draft = draftOf(table, false), spec = draft || table.spec, isChange = table.change === "change", work = building(table);
+  const rows = isChange ? columnRows(table.before || [], spec.columns) : null;
+  const view = isChange ? (state.tableView || "change") : "after";
+  const edit = view !== "before";
+  const tabs = isChange ? `<div class="tabs">${[["change", "Compare"], ["before", "Current"], ["after", "Proposed"]].map(([k, label]) => `<button class="tab ${view === k ? "on" : ""}" data-table-view="${k}">${label}</button>`).join("")}</div>` : "";
+  const body = view === "before" ? columnsTable(table.before || []) : view === "change" ? columnsTable([], rows, state.selected, "", edit) : columnsTable(spec.columns, null, state.selected, "", edit);
+  const crows = consRows(table.before_constraints, spec.constraints);
+  const cbody = !isChange ? constraintsTable((spec.constraints || []).map((c) => ({ kind: "same", col: c })))
+    : view === "before" ? constraintsTable((table.before_constraints || []).map((c) => ({ kind: "same", col: c })))
+    : view === "after" ? constraintsTable((spec.constraints || table.before_constraints || []).map((c) => ({ kind: "same", col: c })))
+    : constraintsTable(crows);
+  const chelp = isChange && view === "change" ? (consSummary(crows).length
+    ? `<p class="view-help">${consSummary(crows).map((x, i) => `<span class="lg ${["add", "edit", "del"][["new", "changed", "removed"].findIndex((w) => x.endsWith(w))]}">${x}</span>`).join("")}</p>`
+    : `<p class="view-help">No differences in the constraints.</p>`) : "";
+  const index = state.module.tables.indexOf(table) + 1;
+  const status = work ? `<span class="chip title-chip processing">To build</span>` : `<span class="chip title-chip ${look(table)}">${table.status === "approved" ? "Built" : lookLabel(table)}</span>`;
+  return `<h1 class="title"><span class="title-left"><span class="title-verb"><span class="num mono TABLE">T${index}</span><span class="method mono TABLE">Table</span></span>${status}</span><span class="path-wrap open"><span class="path mono">${esc(spec.name)}</span></span></h1>
+    ${spec.summary ? `<p class="summary">${esc(spec.summary)}</p>` : ""}
+    <div class="chips">${table.revision > 1 ? `<button class="chip rev-chip ${state.showCard === table.id ? "on" : ""}" data-show-card="1">${ICON_SPARK}Rev ${table.revision}</button>` : `<span class="chip">Rev ${table.revision}</span>`}
+      ${translatedChip(table)}<span class="chip tkind ${table.change}">${isChange ? "Table change" : "New table"}</span>
+      ${isChange ? rowsSummary(rows).map((x) => `<span class="chip">${esc(x)}</span>`).join("") : `<span class="chip">${spec.columns.length} columns</span>`}</div>
+    ${look(table) === "processing" && !onlyAnswers(table) ? `<div class="proc-card"><span class="proc-spin"></span><div><b>Processing</b><span>OpsAnalyst works on it. This page updates itself when it is ready.</span></div><div class="proc-bar"><i></i></div></div>` : ""}
+    ${work ? `<div class="proc-card"><div><b>Approved, not built yet</b><span>ops_local does not have this version of the table. OpsDB builds it in the migration of the module. This page shows "Built" when ops_local has it.</span></div></div>` : ""}
+    ${table.status === "approved" && !work ? `<div class="built-note">Built in ops_local. The view of the change stays.</div>` : ""}
+    ${questionsCard(table)}
+    ${table.revision > 1 ? changeCard(table) : ""}
+    <h3>Definition</h3>
+    <div class="def-bar">${tabs}${tableToggles()}</div>${draft ? editBar(table, draft) : ""}${isChange ? viewHelp(view, rows) : ""}${body}
+    <h3 class="cons-h">Constraints</h3>${chelp}${cbody}`;
+}
+
+// What each view of a table change shows. "Current" is ops_local when OpsAnalyst published the table.
+function viewHelp(view, rows) {
+  const n = (k) => rows.filter((r) => r.kind === k).length;
+  if (view === "before") return `<p class="view-help"><b>Current</b> The table in ops_local now, without this change.</p>`;
+  if (view === "after") return `<p class="view-help"><b>Proposed</b> The table after this change is built.</p>`;
+  if (!n("add") && !n("edit") && !n("del")) return `<p class="view-help"><b>Compare</b> No differences in the columns.</p>`;
+  return `<p class="view-help"><b>Compare</b> Current table in ops_local against the proposed table.
+    ${n("add") ? `<span class="lg add">+ ${n("add")} new</span>` : ""}${n("edit") ? `<span class="lg edit">~ ${n("edit")} changed (old value crossed out)</span>` : ""}${n("del") ? `<span class="lg del">− ${n("del")} removed</span>` : ""}</p>`;
+}
+
+// A foreign key: a card on hover with the other table, and a popup on click.
+const tableCache = {};
+async function tableInfo(name) {
+  const published = (state.module.tables || []).find((t) => t.spec.name === name);
+  if (published) return { name, columns: published.spec.columns, constraints: published.spec.constraints || published.before_constraints, published: published.id };
+  if (!(name in tableCache)) tableCache[name] = fetch("/api/table-snapshot?name=" + encodeURIComponent(name)).then((r) => r.ok ? r.json() : null).catch(() => null);
+  return tableCache[name];
+}
+function tableCard(info, column, full) {
+  if (!info) return `<p class="muted">The table is not in the local database.</p>`;
+  const cols = full ? info.columns : info.columns.slice(0, 8);
+  return `<div class="tc-head"><b class="mono">${esc(info.name)}</b><span class="chip">${info.published ? "In review" : "ops_local"}</span></div>
+    <ul class="tc-cols">${cols.map((c) => `<li class="${c.name === column ? "hit" : ""}">${c.pk ? ICON_KEY : "<i></i>"}<span class="mono">${esc(c.name)}</span><span class="mono muted">${esc(c.type)}</span></li>`).join("")}</ul>
+    ${!full && info.columns.length > 8 ? `<p class="muted tc-more">${info.columns.length - 8} more columns.</p>` : ""}
+    ${full ? (info.published ? `<button class="btn" data-open-table="${esc(info.published)}">Go to the table</button>` : "") : `<p class="muted tc-more">Click to open.</p>`}`;
+}
+let hoverTimer = null;
+document.addEventListener("mouseover", (event) => {
+  const fk = event.target.closest(".fk"), card = $("hovercard");
+  if (!fk) { if (!event.target.closest("#hovercard")) { clearTimeout(hoverTimer); card.hidden = true; } return; }
+  clearTimeout(hoverTimer);
+  hoverTimer = setTimeout(async () => {
+    const info = await tableInfo(fk.dataset.fkTable);
+    card.innerHTML = tableCard(info, fk.dataset.fkColumn, false);
+    card.hidden = false;
+    const r = fk.getBoundingClientRect();
+    card.style.left = Math.max(12, Math.min(r.left, window.innerWidth - card.offsetWidth - 12)) + "px";
+    card.style.top = (r.bottom + card.offsetHeight + 8 > window.innerHeight ? r.top - card.offsetHeight - 6 : r.bottom + 6) + "px";
+  }, 180);
+});
+// The popup of a table has the same design as a table to review: toggles, row details, foreign keys.
+async function openTablePopup(name, column) {
+  clearTimeout(hoverTimer);
+  $("hovercard").hidden = true;
+  state.modal = { name, column }; state.fkPick = null;
+  await renderModal();
+  $("modal").hidden = false;
+}
+async function renderModal() {
+  const { name, column } = state.modal, info = await tableInfo(name);
+  $("modal-body").innerHTML = !info ? `<p class="muted">The table is not in the local database.</p>`
+    : `<div class="tc-head"><b class="mono">${esc(info.name)}</b><span class="chip">${info.published ? "In review" : "ops_local"}</span>
+        ${info.published ? `<button class="tlink" data-open-table="${esc(info.published)}">Open table →</button>` : ""}</div>
+      <div class="def-bar">${tableToggles()}</div>${columnsTable(info.columns, null, `modal/${name}`, column)}
+      ${info.constraints ? `<h3 class="cons-h">Constraints</h3>${constraintsTable(info.constraints.map((c) => ({ kind: "same", col: c })))}` : ""}`;
+  $("modal").classList.add("wide");
+}
+$("modal").addEventListener("click", (event) => {
+  if (event.target.id === "modal" || event.target.closest("[data-modal-close]")) { $("modal").hidden = true; return; }
+  const go = event.target.closest("[data-open-table]");
+  if (go) { $("modal").hidden = true; select(go.dataset.openTable); }
+  if (state.fkPick) {
+    const tp = event.target.closest("[data-fk-table-pick]"), cp = event.target.closest("[data-fk-col-pick]");
+    if (tp) { state.fkPick.table = tp.dataset.fkTablePick; renderFkPicker(); return; }
+    if (cp) { setFk({ table: state.fkPick.table, column: cp.dataset.fkColPick }); return; }
+    if (event.target.closest("[data-fk-back]")) { state.fkPick.table = null; renderFkPicker(); return; }
+    if (event.target.closest("[data-fk-remove]")) { if (confirm("Remove the link?")) setFk(null); return; }
+  }
+  const kind = event.target.closest("[data-new-kind]");
+  if (kind) { state.newKind = kind.dataset.newKind; openNewRequest(); }
+  const mode = event.target.closest("[data-new-mode]");
+  if (mode) { state.newMode = mode.dataset.newMode; openNewRequest(); return; }
+  const epT = event.target.closest("[data-ep-table]");
+  if (epT) { const f = state.newForm, n = epT.dataset.epTable; f.tables = f.tables.includes(n) ? f.tables.filter((x) => x !== n) : [...f.tables, n]; epT.classList.toggle("on"); return; }
+  if (event.target.closest("[data-add-endpoint]")) { const f = state.newForm; f.method = $("new-method").value; addEndpoint({ method: f.method, path: f.path.trim(), summary: f.summary.trim(), tables: f.tables }); return; }
+  if (event.target.closest("[data-new-send]")) sendNewRequest();
+});
+$("modal").addEventListener("keydown", (event) => {
+  if (event.target.id === "new-text" && event.key === "Enter" && !event.shiftKey) { event.preventDefault(); sendNewRequest(); }
+});
+
+// A translation keeps the revision and the approval (David, 2026-12-17). The chip says that the text changed.
+// David asked for no label on a translated item. The data keeps "translated_at".
+const translatedChip = () => "";
+
+// ---------------------------------------------------------------- new requests
+
+// David asks for something new. OpsAnalyst gets it and publishes the tables and endpoints it needs.
+function requestsCard(module) {
+  const requests = module.comments.filter((c) => c.kind === "request");
+  if (!requests.length) return "";
+  return `<div class="req-card"><div class="req-title"><b>Requests</b><span class="muted">${requests.filter((c) => !c.handled).length} in process</span></div>
+    ${requests.slice().reverse().map((c) => `<div class="req-row"><span class="tkind ${c.request === "table" ? "new" : "change"}">${REQUEST[c.request]}</span>
+      <span class="req-text">${richText(c.text)}</span>
+      ${c.handled ? `<span class="chip approved">Done</span>` : `<span class="chip processing">Processing</span>`}<small class="muted">${when(c.at)}</small></div>`).join("")}</div>`;
+}
+state.newKind = "requirement";
+state.newMode = "table";
+state.newForm = { method: "GET", path: "", summary: "", tables: [], query: "" };
+// Suggestions: tables and endpoints that match the tables of the module. They load again when the module changes.
+const suggestKey = (m) => m.id + ":" + m.tables.map((x) => x.id + x.revision).join(",") + ":" + m.endpoints.map((x) => x.id).join(",");
+async function loadSuggestions(force) {
+  const m = state.module;
+  if (!m || (!force && state.suggest && state.suggest.key === suggestKey(m))) return state.suggest;
+  try { state.suggest = { key: suggestKey(m), ...(await fetch(`/api/modules/${m.id}/suggestions`).then((r) => r.json())) }; }
+  catch { state.suggest = { key: suggestKey(m), tables: [], endpoints: [] }; }
+  return state.suggest;
+}
+const pathPrefix = () => { const p = (state.module.endpoints[0] || { spec: { path: "" } }).spec.path; const m = p.match(/^(.*\/\{business_id\})\//) || p.match(/^(\/api\/v\d+)\//); return m ? m[1] : ""; };
+const suggestTableRow = (s) => `<div class="sug-row"><span class="mono sug-name">${esc(s.name)}</span><span class="muted sug-why" title="${esc(s.reason)}">${esc(s.reason.split(pathPrefix()).join("…"))}</span><button class="sug-add" data-add-table="${esc(s.name)}">+ Add</button></div>`;
+const suggestEndpointRow = (s, i) => `<div class="sug-row"><span class="sug-name"><span class="verb ${s.method}">${s.method}</span> <span class="mono">${esc(s.path.replace(pathPrefix(), "…"))}</span></span><span class="muted sug-why">${esc(s.reason)}</span><button class="sug-add" data-add-suggested="${i}">+ Add</button></div>`;
+function suggestionsCard() {
+  const s = state.suggest;
+  if (!s || (!s.tables.length && !s.endpoints.length)) return "";
+  return `<div class="req-card sug-card"><div class="req-title"><b>Suggestions</b><span class="muted">They match the tables of this module and its changes</span></div>
+    ${s.tables.length ? `<div class="sug-group">Tables</div>${s.tables.map(suggestTableRow).join("")}` : ""}
+    ${s.endpoints.length ? `<div class="sug-group">Endpoints</div>${s.endpoints.map(suggestEndpointRow).join("")}` : ""}</div>`;
+}
+const NEW_MODES = { table: "Add a table", endpoint: "Add an endpoint", ask: "Ask OpsAnalyst" };
+async function openNewRequest() {
+  if (!state.module) return;
+  const text = $("new-text") ? $("new-text").value : state.newText || "";
+  state.newText = text;
+  const f = state.newForm, s = state.suggest && state.suggest.key === suggestKey(state.module) ? state.suggest : { tables: [], endpoints: [] };
+  const modes = `<div class="tabs new-kinds">${Object.entries(NEW_MODES).map(([k, label]) => `<button class="tab ${state.newMode === k ? "on" : ""}" data-new-mode="${k}">${label}</button>`).join("")}</div>`;
+  let body;
+  if (state.newMode === "table") {
+    if (!tableNames) tableNames = await fetch("/api/table-names").then((r) => r.json()).catch(() => []);
+    const have = new Set(state.module.tables.map((x) => x.spec.name)), q = f.query.toLowerCase();
+    const found = q ? tableNames.filter((n) => !have.has(n) && n.includes(q)).slice(0, 40) : [];
+    body = `<p class="muted new-sub">The table comes from the local database with no changes. Then you adjust it.</p>
+      <input id="new-query" class="fk-search" placeholder="Search a table…" value="${esc(f.query)}">
+      <div class="sug-list">${q ? found.map((n) => suggestTableRow({ name: n, reason: (s.tables.find((x) => x.name === n) || {}).reason || "" })).join("") || `<p class="muted">No tables.</p>`
+        : s.tables.length ? `<div class="sug-group">Suggested</div>${s.tables.map(suggestTableRow).join("")}` : `<p class="muted">Write a name to search.</p>`}</div>`;
+  } else if (state.newMode === "endpoint") {
+    if (!f.path) f.path = pathPrefix() + "/";
+    body = `<p class="muted new-sub">OpsAnalyst completes the body, the response and the rules.</p>
+      <div class="ep-form"><select id="new-method">${["GET", "POST", "PUT", "PATCH", "DELETE"].map((m) => `<option ${f.method === m ? "selected" : ""}>${m}</option>`).join("")}</select>
+      <input id="new-path" class="mono" placeholder="/path" value="${esc(f.path)}"></div>
+      <input id="new-summary" class="fk-search" placeholder="What it does. Example: list the lots of a variant." value="${esc(f.summary)}">
+      <div class="sug-group">Tables it uses</div>
+      <div class="ep-tables">${state.module.tables.map((x) => `<button class="ep-t ${f.tables.includes(x.spec.name) ? "on" : ""}" data-ep-table="${esc(x.spec.name)}">${esc(x.spec.name)}</button>`).join("")}</div>
+      <p class="error" id="new-error"></p>
+      <button class="btn approve new-send" data-add-endpoint="1">Add endpoint</button>
+      ${s.endpoints.length ? `<div class="sug-group">Suggested</div><div class="sug-list">${s.endpoints.map(suggestEndpointRow).join("")}</div>` : ""}`;
+  } else {
+    body = `<p class="muted new-sub">OpsAnalyst analyzes it and publishes here what you must review: tables, endpoints or both.</p>
+      <div class="tabs new-kinds">${Object.entries(REQUEST).map(([k, label]) => `<button class="tab ${state.newKind === k ? "on" : ""}" data-new-kind="${k}">${label}</button>`).join("")}</div>
+      <textarea id="new-text" rows="6" placeholder="${{ table: "Which table you need, and why. Example: a table for the photos of each item.", endpoint: "Which endpoint you need. Example: list the items with low stock.", requirement: "Describe what you need. OpsAnalyst makes the tables and the endpoints." }[state.newKind]}">${esc(text)}</textarea>
+      <p class="error" id="new-error"></p>
+      <button class="btn approve new-send" data-new-send="1">Send request<kbd>Enter</kbd></button>`;
+  }
+  $("modal-body").innerHTML = `<h2 class="new-title">New</h2>${modes}${body}${state.newMode === "table" ? `<p class="error" id="new-error"></p>` : ""}`;
+  $("modal").classList.remove("wide"); state.fkPick = null; state.modal = null;
+  $("modal").hidden = false;
+  const focus = { table: "new-query", endpoint: "new-summary", ask: "new-text" }[state.newMode];
+  const el = $(focus); if (el) { el.focus(); el.setSelectionRange && el.setSelectionRange(el.value.length, el.value.length); }
+  const qi = $("new-query"); if (qi) qi.addEventListener("input", () => { f.query = qi.value; openNewRequest(); });
+  for (const [id, key] of [["new-path", "path"], ["new-summary", "summary"], ["new-method", "method"]]) { const x = $(id); if (x) x.addEventListener("input", () => { f[key] = x.value; }); }
+  if (!state.suggest || state.suggest.key !== suggestKey(state.module)) { await loadSuggestions(); if (!$("modal").hidden && !state.modal && !state.fkPick) openNewRequest(); }
+}
+async function addTable(name) {
+  try {
+    setModule(await api(`/api/modules/${state.module.id}/add-table`, { name }));
+    $("modal").hidden = true; state.newForm.query = "";
+    select("t:" + name); loadSuggestions(true).then(() => state.selected === "__module__" && renderDetail());
+  } catch (error) { if ($("new-error")) $("new-error").textContent = error.message; else alert(error.message); }
+}
+async function addEndpoint(spec) {
+  try {
+    const result = await api(`/api/modules/${state.module.id}/add-endpoint`, spec);
+    setModule(result);
+    $("modal").hidden = true; state.newForm = { method: "GET", path: "", summary: "", tables: [], query: "" };
+    select(result.added); loadSuggestions(true);
+  } catch (error) { if ($("new-error")) $("new-error").textContent = error.message; else alert(error.message); }
+}
+async function sendNewRequest() {
+  const text = $("new-text").value.trim();
+  if (!text) { $("new-error").textContent = "Write what you need."; return; }
+  try {
+    setModule(await api(`/api/modules/${state.module.id}/request`, { kind: state.newKind, text }));
+    $("modal").hidden = true; state.newText = "";
+    select("__module__");
+  } catch (error) { $("new-error").textContent = error.message; }
+}
+$("new-request").addEventListener("click", openNewRequest);
+
+// Send the follow-up question. It goes as a request for changes, with the revision in the text.
+async function sendFollowUp() {
+  const id = state.selected, module = state.module;
+  const text = (state.followDrafts[id] || "").trim();
+  if (!text) { $("followup") && $("followup").focus(); return; }
+  const endpoint = findItem(module, id);
+  try {
+    state.module = await api(`/api/modules/${module.id}/endpoints/${id}/request-changes`, { text: `Sobre los cambios de rev ${endpoint.revision}: ${text}` });
+    delete state.followDrafts[id]; state.followOpen = null; state.error = "";
+    resolveRepliesOf(id);
+    render();
+  } catch (error) { state.error = error.message; renderDetail(); }
+}
+
+// What changed from revision-1 to revision, from the most visible to the least:
+// a summary line, then the lists (rules, errors, tables...) item by item, then the text fields, then path, params, body and response line by line.
+const LIST_PARTS = { rules: "Rules", errors: "Errors", tables: "Tables", liebre_api_calls: "Calls to the Liebre APIs", open_questions: "Open questions" };
+const TEXT_PARTS = { summary: "Summary", permission: "Permission", group: "Group", owner_module: "Module", reason: "Reason" };
+function itemText(key, item) {
+  if (typeof item !== "object" || item === null) return String(item);
+  if (key === "errors") return `${item.status} ${item.type}: ${item.when || ""}`;
+  if (key === "tables") return `${item.name} (${item.effect || ""})${item.note ? ": " + item.note : ""}`;
+  return Object.values(item).join(", ");
+}
+function diffPanel(endpoint, revision) {
+  const at = (r) => (endpoint.history.find((h) => h.revision === r) || {}).spec;
+  const before = at(revision - 1), after = at(revision);
+  const close = `<button class="close" data-close-diff="1">Close ✕</button>`;
+  if (isTableId(endpoint.id) && before && after) return `<div class="diff">${close}${tableRevisionDiff(before, after)}</div>`;
+  if (!before || !after) return `<div class="diff">${close}<span class="muted">Rev ${revision - 1} was not saved. New revisions are saved.</span></div>`;
+  const chips = [], blocks = [];
+  // Lists: each item that is new or that was removed. A rule keeps its number, so that you can find it below.
+  for (const [key, title] of Object.entries(LIST_PARTS)) {
+    const a = (before[key] || []).map((x) => itemText(key, x)), b = (after[key] || []).map((x) => itemText(key, x));
+    if (same(a, b)) continue;
+    let added = b.map((x, i) => [x, i]).filter(([x]) => !a.includes(x));
+    let removed = a.map((x, i) => [x, i]).filter(([x]) => !b.includes(x));
+    if (!added.length && !removed.length) { chips.push(`${title}: order changed`); continue; }
+    // An item that is new and an item that was removed at the same place are one edited item.
+    const edited = added.filter(([, i]) => removed.some(([, j]) => j === i)).map(([x, i]) => [x, i, removed.find(([, j]) => j === i)[0]]);
+    added = added.filter(([, i]) => !edited.some((e) => e[1] === i));
+    removed = removed.filter(([, j]) => !edited.some((e) => e[1] === j));
+    const n = (k, one, many) => k ? `${k} ${k === 1 ? one : many}` : "";
+    const count = [n(added.length, "nueva", "nuevas"), n(edited.length, "cambiada", "cambiadas"), n(removed.length, "quitada", "quitadas")].filter(Boolean).join(", ");
+    chips.push(`${title}: ${count}`);
+    const ref = (i, now) => key === "rules" ? (now ? `<a class="ref" href="#rule-${i + 1}" data-rule="${i + 1}">Rule ${i + 1}</a>` : `<span class="ref old">Before: rule ${i + 1}</span>`) : "";
+    blocks.push(`<div class="dblock"><h4>${title} <span>${count}</span></h4><ul class="dlist">
+      ${edited.map(([x, i, old]) => `<li class="edit"><span class="sign">~</span>${ref(i, true)}<span>${esc(x)}<s>${esc(old)}</s></span></li>`).join("")}
+      ${added.map(([x, i]) => `<li class="add"><span class="sign">+</span>${ref(i, true)}<span>${esc(x)}</span></li>`).join("")}
+      ${removed.map(([x, i]) => `<li class="del"><span class="sign">−</span>${ref(i, false)}<span>${esc(x)}</span></li>`).join("")}</ul></div>`);
+  }
+  // Text fields: before and now.
+  for (const [key, title] of Object.entries(TEXT_PARTS)) {
+    if (same(before[key], after[key])) continue;
+    chips.push(title);
+    blocks.push(`<div class="dblock"><h4>${title}</h4><div class="dtext"><div class="del"><span>Before</span>${esc(before[key] || "(empty)")}</div><div class="add"><span>Now</span>${esc(after[key] || "(empty)")}</div></div></div>`);
+  }
+  // Path, params, body and response: line by line.
+  for (const [title, text] of PARTS) {
+    const a = text(before).split("\n"), b = text(after).split("\n");
+    if (a.join("\n") === b.join("\n")) continue;
+    const rows = diffRows(a, b), changedLines = rows.filter((r) => r[0] !== r[1]).length;
+    chips.push(title);
+    blocks.push(`<div class="dblock"><h4>${title} <span>${changedLines} ${changedLines === 1 ? "line" : "lines"}</span></h4><div class="cols">
+      <div><span>Before (rev ${revision - 1})</span><pre>${diffColumn(rows, "left")}</pre></div>
+      <div><span>Now (rev ${revision})</span><pre>${diffColumn(rows, "right")}</pre></div></div></div>`);
+  }
+  const head = chips.length
+    ? `<div class="dsum"><b>What changed in the definition</b><div class="dchips">${chips.map((c) => `<span>${esc(c)}</span>`).join("")}</div></div>`
+    : `<div class="dsum"><b>The definition did not change in this revision.</b><span class="muted">Only the note of OpsAnalyst changed.</span></div>`;
+  return `<div class="diff">${close}${head}${blocks.join("")}</div>`;
+}
+
+// The tables of an endpoint, with the same design as a table to review.
+// A table in review shows its comparison with ops_local. Another table shows its columns in ops_local.
+state.snapshots = {};
+function loadSnapshot(name) {
+  if (name in state.snapshots) return;
+  state.snapshots[name] = undefined;
+  tableInfo(name).then((info) => { state.snapshots[name] = info || null; renderDetail(); });
+}
+function tablesBlock(spec) {
+  if (!spec.tables || !spec.tables.length) return "";
+  return tableToggles() + spec.tables.map((t) => {
+    const published = (state.module.tables || []).find((x) => x.spec.name === t.name);
+    let body, source;
+    if (published) {
+      const rows = published.change === "change" ? columnRows(published.before || [], published.spec.columns) : published.spec.columns.map((c) => ({ kind: "add", col: c }));
+      const diff = rows.some((r) => r.kind !== "same");
+      source = published.change === "new" ? "New table, in review" : diff ? "Table change, in review: compared with ops_local" : "In review, with no changes to ops_local";
+      body = columnsTable([], rows, `${state.selected}/${t.name}`);
+    } else {
+      loadSnapshot(t.name);
+      const info = state.snapshots[t.name];
+      source = info ? "Current table in ops_local" : "";
+      body = info ? columnsTable(info.columns, null, `${state.selected}/${t.name}`) : `<p class="muted">${info === null ? "The table is not in ops_local." : "Loading…"}</p>`;
+    }
+    const link = published
+      ? `<button class="tlink" data-open-table="${esc(published.id)}" title="Open the table to review">Open table →</button>`
+      : `<button class="tlink" data-fk-open="${esc(t.name)}" title="See the table">See table →</button>`;
+    return `<details class="ep-table"><summary><span class="effect ${t.effect}">${EFFECT[t.effect]}</span><b class="mono">${esc(t.name)}</b><span class="muted">${esc(t.note)}</span>${link}</summary>${source ? `<p class="view-help">${source}</p>` : ""}${body}</details>`;
+  }).join("");
+}
+
+function list(items) { return items && items.length ? `<ul>${items.map((i) => `<li>${esc(i)}</li>`).join("")}</ul>` : ""; }
+
+function actions(id, endpoint) {
+  const draft = esc(state.drafts[id] || "");
+  const processing = endpoint && endpoint.status === "changes_requested";
+  const buttons = endpoint
+    ? `<span class="spacer"></span>
+       <button class="btn changes" data-action="request-changes" title="Enter. Shift + Enter: new line">Send message<kbd>Enter</kbd></button>
+       <button class="btn approve" data-action="approve" title="Alt + A" ${endpoint.status === "approved" || processing ? "disabled" : ""}>${endpoint.status === "approved" ? "Approved" : `${isTableId(endpoint.id) ? "Approve table" : "Approve endpoint"}<kbd>Alt + A</kbd>`}</button>`
+    : `<span class="spacer"></span><button class="btn" data-action="comment" title="Enter. Shift + Enter: new line">Send message<kbd>Enter</kbd></button>`;
+  return `<div class="actions"><textarea id="draft" placeholder="${endpoint ? "The change you need, or your question…" : "Something for all the module: a missing endpoint, a general rule…"}">${draft}</textarea>
+    <div class="draft-images" id="draft-images"></div><div class="buttons">${buttons}</div><div class="error">${esc(state.error)}</div></div>`;
+}
+
+function renderDetail() {
+  // The auto refresh must not close a value that David is editing. The edit renders when it ends.
+  const active = document.activeElement;
+  if (active && active.classList && active.classList.contains("inline-edit") && !state.forceRender) return;
+  const module = state.module;
+  const open = [...document.querySelectorAll("#detail details[open] summary b")].map((b) => b.textContent);
+  if (!module) { $("detail").innerHTML = `<div class="empty">No modules yet. OpsAnalyst publishes the endpoints of each module here.</div>`; return; }
+
+  let banner = "";
+  if (module.status === "validated") banner = `<div class="banner validated">Module validated: all the endpoints are approved. Tell OpsAnalyst to send it to build.</div>`;
+  if (module.status === "sent_to_build") banner = `<div class="banner sent">Module sent to build on ${when(module.sent_at)}</div>`;
+
+  let html;
+  if (state.selected === "__module__") {
+    if (!state.suggest || state.suggest.key !== suggestKey(module)) loadSuggestions().then(() => state.selected === "__module__" && renderDetail());
+    html = `${banner}<h1 class="title">${esc(module.title)}</h1><p class="summary">${esc(module.summary)}</p>
+      ${requestsCard(module)}${suggestionsCard()}
+      ${module.notes && module.notes.length ? `<h3>Module notes</h3>${list(module.notes)}` : ""}
+      `;
+  } else if (isTableId(state.selected)) {
+    html = banner + tableDetail(findItem(module, state.selected));
+  } else {
+    const endpoint = findItem(module, state.selected);
+    const spec = endpoint.spec;
+    const params = [...(spec.path_params || []).map((p) => ({ ...p, name: `{${p.name}}`, required: true })), ...(spec.query_params || []).map((p) => ({ ...p, name: `?${p.name}` }))];
+    html = `${banner}<h1 class="title"><span class="title-left"><span class="title-verb"><span class="num mono ${spec.method}">${module.endpoints.indexOf(endpoint) + 1}</span><span class="method mono ${spec.method}">${spec.method}</span></span><span class="chip title-chip ${look(endpoint)}">${lookLabel(endpoint)}</span></span><span class="path-wrap ${state.pathOpen ? "open" : ""}" data-path-toggle="1" title="${state.pathOpen ? "Click: one line" : "Click: see all the path"}"><span class="path mono">${esc(spec.path)}</span></span></h1>
+      <p class="summary">${esc(spec.summary)}</p>
+      ${spec.permission ? `<p class="permission"><span class="muted">Permission</span> <code>${esc(spec.permission)}</code></p>` : ""}
+      <div class="chips">${endpoint.revision > 1 ? `<button class="chip rev-chip ${state.showCard === endpoint.id ? "on" : ""}" data-show-card="1" title="${state.showCard === endpoint.id ? "Hide the changes of this revision" : "See the changes of this revision"}">${ICON_SPARK}Rev ${endpoint.revision}</button>` : `<span class="chip">Rev ${endpoint.revision}</span>`}
+        ${spec.owner_module ? `<span class="chip other">Module ${esc(spec.owner_module)}</span>` : ""}
+        ${translatedChip(endpoint)}
+</div>
+      ${spec.owner_module ? `<div class="note other"><b>It is of another module.</b> ${esc(spec.reason)}</div>` : ""}
+      ${look(endpoint) === "processing" && !onlyAnswers(endpoint) ? `<div class="proc-card"><span class="proc-spin"></span><div><b>Processing</b><span>OpsAnalyst works on it. This page updates itself when it is ready.</span></div><div class="proc-bar"><i></i></div></div>` : ""}
+      
+      ${questionsCard(endpoint)}
+      ${endpoint.revision > 1 ? changeCard(endpoint) : ""}
+      ${section("Parameters", "query_params", endpoint, fieldsTable(params, true))}
+      ${section("Body", "body", endpoint, spec.body ? (spec.body.example !== undefined ? jsonBlock(spec.body.example, `${endpoint.id}/body`) : "") + fieldsTable(spec.body.fields, true) : `<p class="muted">No body.</p>`)}
+      ${section(`Response (${spec.response.status})`, "response", endpoint, (spec.response.example !== undefined ? jsonBlock(spec.response.example, `${endpoint.id}/response`) : `<p class="muted">No content.</p>`) + fieldsTable(spec.response.fields, false))}
+      ${section("Tables", "tables", endpoint, tablesBlock(spec))}
+      ${section("Rules", "rules", endpoint, spec.rules && spec.rules.length ? `<ol class="rules">${spec.rules.map((r, i) => `<li id="rule-${i + 1}">${esc(r)}</li>`).join("")}</ol>` : "")}
+      ${section("Errors", "errors", endpoint, spec.errors && spec.errors.length ? `<table><tr><th>Status</th><th>Type</th><th>When</th></tr>${spec.errors.map((e) => `<tr><td class="mono">${esc(e.status)}</td><td class="mono">${esc(e.type)}</td><td>${esc(e.when)}</td></tr>`).join("")}</table>` : "")}
+      ${section("Calls to the Liebre APIs", "liebre_api_calls", endpoint, list(spec.liebre_api_calls))}
+      `;
+  }
+  const act = document.activeElement, follow = act && act.tagName === "TEXTAREA" && act.id && $("detail").contains(act) ? [act.id, act.selectionStart, act.selectionEnd] : null;
+  $("detail").innerHTML = html;
+  if (follow && $(follow[0])) { $(follow[0]).focus({ preventScroll: true }); $(follow[0]).setSelectionRange(follow[1], follow[2]); }
+  markClippedPath();
+  renderComments();
+  document.querySelectorAll("#detail details").forEach((d) => { if (open.includes(d.querySelector("summary b").textContent)) d.open = true; });
+}
+
+// The path in the title shows "…" at the start when its end only fits.
+function markClippedPath() {
+  const wrap = document.querySelector("#detail .path-wrap");
+  if (wrap) wrap.classList.toggle("clipped", wrap.firstElementChild.scrollWidth > wrap.clientWidth + 1);
+}
+new ResizeObserver(markClippedPath).observe(document.querySelector("main"));
+
+// The third column. Wide: the comments and the box to write. Narrow (10 %): one short card for each
+// comment; a click shows the comment over the page, and the box to write goes under the detail.
+// "Replies to check": comments of OpsAnalyst after the last comment of David that are not marked as resolved.
+function pendingReplies(comments) {
+  let lastDavid = -1;
+  comments.forEach((c, i) => { if (c.author === "david") lastDavid = i; });
+  return comments.filter((c, i) => c.author === "analyst" && i > lastDavid && !isResolved(c));
+}
+function renderComments() {
+  const module = state.module, pane = $("comments-pane");
+  const endpoint = module && state.selected !== "__module__" ? findItem(module, state.selected) : null;
+  const comments = !module ? [] : endpoint ? endpoint.comments : module.comments;
+  const pending = pendingReplies(comments);
+  const tip = state.commentsOpen ? "Make the comments column narrow (Alt + →)" : "Make the comments column wide (Alt + →)";
+  const badge = pending.length ? `<span class="reply-badge" title="${pending.length === 1 ? "1 reply to check" : pending.length + " replies to check"}">${pending.length}</span>` : "";
+  const head = `<div class="comments-head"><button class="icon-btn col-toggle" data-col-toggle="comments" data-tip="${tip}">${ICON_COL}</button>
+    <h3>${endpoint || !state.commentsOpen ? "Comments" : "General comments"}</h3>${badge}
+    ${state.commentsOpen && comments.length ? markAllButton(comments) : ""}</div>`;
+  const scrolled = pane.scrollTop, box = document.activeElement && document.activeElement.id === "draft" ? $("draft") : null;
+  const caret = box ? [box.selectionStart, box.selectionEnd, box.scrollTop] : null;
+  const act = module ? actions(endpoint ? endpoint.id : "__module__", endpoint) : "";
+  if (!module) pane.innerHTML = head;
+  else if (state.commentsOpen) pane.innerHTML = `${head}${thread(comments, endpoint)}${act}`;
+  else pane.innerHTML = `${head}<div class="minis">${comments.length ? comments.map((c) => {
+      const isNew = pending.includes(c);
+      return `<button class="mini ${c.author} ${c.author === "analyst" && isResolved(c) ? "resolved" : ""} ${isNew ? "new" : ""} ${state.pop && state.pop.id === c.id ? "active" : ""}" data-pop="${esc(c.id)}">
+        <span class="who">${c.author === "david" ? "David" : "OpsAnalyst"}${isNew ? '<i class="new-dot" title="Reply to check"></i>' : ""}</span>
+        <span class="what">${esc((c.text || KIND[c.kind]).replace(IMAGE_MARK, "🖼"))}</span></button>`; }).join("") : `<p class="muted">No comments.</p>`}</div>${act}`;
+  pane.scrollTop = scrolled;
+  if (state.focusReply) { state.focusReply = false; showLastQuestion(comments); }
+  draftPreview();
+  if (caret && $("draft")) { const d = $("draft"); d.focus({ preventScroll: true }); d.setSelectionRange(caret[0], caret[1]); d.scrollTop = caret[2]; }
+  renderPopover(comments, endpoint);
+}
+
+// One comment over the page, next to the narrow column. The columns do not change.
+function renderPopover(comments, endpoint) {
+  const pop = $("popover"), c = state.pop && !state.commentsOpen && comments.find((x) => x.id === state.pop.id);
+  if (!c) { pop.hidden = true; pop.innerHTML = ""; return; }
+  pop.innerHTML = `<button class="pop-close" data-pop-close="1" title="Close (Esc)">✕</button>${thread([c], endpoint)}`;
+  pop.hidden = false;
+  const pane = $("comments-pane").getBoundingClientRect();
+  pop.style.right = (window.innerWidth - pane.left + 12) + "px";
+  pop.style.top = Math.max(12, Math.min(state.pop.top, window.innerHeight - pop.offsetHeight - 12)) + "px";
+}
+function closePopover() { if (state.pop) { state.pop = null; renderComments(); } }
+
+// ---------------------------------------------------------------- events
+
+function select(id) {
+  state.section = id === "__module__" ? state.section : isTableId(id) ? "tables" : "endpoints";
+  if (id !== state.selected) state.tableView = "change";
+  state.selected = id; state.error = ""; state.diff = null; state.pop = null; state.diffIn = null; state.followOpen = null; state.showCard = null;
+  const target = id === "__module__" ? state.module : findItem(state.module, id);
+  state.focusReply = !!(target && target.comments.some((c) => c.author === "david") && pendingReplies(target.comments).length);
+  history.replaceState(null, "", `#${state.module.id}${id === "__module__" ? "" : "/" + id}`);
+  render();
+  enter();
+  document.querySelector("main").scrollTop = 0;
+}
+
+// Play the entry motion of the detail once. A later render (typing, polling) does not play it again.
+function enter() {
+  const detail = $("detail");
+  detail.classList.remove("enter"); void detail.offsetWidth; detail.classList.add("enter");
+  clearTimeout(enter.timer); enter.timer = setTimeout(() => detail.classList.remove("enter"), 600);
+}
+
+$("list").addEventListener("click", (event) => {
+  const head = event.target.closest("[data-section]");
+  if (head) {
+    const open = state.section || (isTableId(state.selected) ? "tables" : "endpoints");
+    state.section = open === head.dataset.section ? "none" : head.dataset.section;
+    renderSide(); $("list").scrollTop = 0; return;
+  }
+  const item = event.target.closest(".item[data-id], .sec-head[data-id]");
+  if (item) select(item.dataset.id);
+});
+$("module-select").addEventListener("change", () => { history.replaceState(null, "", "#" + $("module-select").value); state.module = null; refresh(true); });
+for (const box of [$("detail"), $("comments-pane")]) box.addEventListener("input", (event) => { if (event.target.id === "draft") { state.drafts[state.selected] = event.target.value; draftPreview(); } });
+$("detail").addEventListener("input", (event) => {
+  if (event.target.id === "followup") state.followDrafts[state.selected] = event.target.value;
+  if (event.target.dataset.question) state.questionDrafts[`${state.selected}/${event.target.dataset.question}`] = event.target.value;
+});
+$("comments-pane").addEventListener("paste", (event) => { if (event.target.id === "draft") pasteImages(event); });
+function showDiff(revision) {
+  state.diff = revision;
+  const base = `#${state.module.id}/${state.selected}`;
+  history.replaceState(null, "", revision ? `${base}/r${revision}` : base);
+  renderDetail();
+  const panel = document.querySelector(".diff");
+  if (panel) panel.scrollIntoView({ block: "center", behavior: "smooth" });
+}
+
+async function onClick(event) {
+  const viewToggle = event.target.closest("[data-toggle]");
+  if (viewToggle) { const k = viewToggle.dataset.toggle; state[k] = !state[k]; localStorage.setItem("epv." + k, state[k] ? "1" : "0"); renderDetail(); if (!$("modal").hidden) renderModal(); return; }
+  const openTable = event.target.closest("#detail [data-open-table]");
+  if (openTable) { event.preventDefault(); select(openTable.dataset.openTable); centerSelected(); return; }
+  const seeTable = event.target.closest("[data-fk-open]");
+  if (seeTable) { event.preventDefault(); openTablePopup(seeTable.dataset.fkOpen, ""); return; }
+  const tab = event.target.closest("[data-table-view]");
+  if (tab) { state.tableView = tab.dataset.tableView; renderDetail(); return; }
+  const pkToggle = event.target.closest("[data-pk-toggle]");
+  if (pkToggle) {
+    const table = currentTable(), d = draftOf(table, true), name = pkToggle.closest("tbody[data-col]").dataset.col, c = d.columns.find((x) => x.name === name);
+    const others = d.columns.filter((x) => x.pk && x !== c).map((x) => x.name);
+    const ask = c.pk ? `Remove ${name} from the primary key?` : others.length ? `Add ${name} to the primary key? The key will be (${[...others, name].join(", ")}).` : `Make ${name} the primary key?`;
+    if (confirm(ask)) { if (c.pk) delete c.pk; else c.pk = true; saveEdits(); renderDetail(); }
+    return;
+  }
+  const fkPick = event.target.closest("[data-fk-pick]");
+  if (fkPick) { openFkPicker(fkPick.closest("tbody[data-col]").dataset.col); return; }
+  const fk = event.target.closest(".fk");
+  if (fk && fk.closest("[data-fk-pick-dbl]")) { clearTimeout(fkTimer); fkTimer = setTimeout(() => openTablePopup(fk.dataset.fkTable, fk.dataset.fkColumn), 240); return; }
+  if (fk) { openTablePopup(fk.dataset.fkTable, fk.dataset.fkColumn); return; }
+  const opt = event.target.closest("[data-opt]");
+  if (opt) { const k = opt.dataset.opt; state.optRows.has(k) ? state.optRows.delete(k) : state.optRows.add(k); if (event.currentTarget === $("modal")) renderModal(); else renderDetail(); return; }
+  const addT = event.target.closest("[data-add-table]");
+  if (addT) { addTable(addT.dataset.addTable); return; }
+  const addS = event.target.closest("[data-add-suggested]");
+  if (addS) { const s = state.suggest.endpoints[+addS.dataset.addSuggested]; addEndpoint({ method: s.method, path: s.path, summary: s.summary, tables: s.tables }); return; }
+  if (event.target.closest(".inline-edit")) return;
+  const nullToggle = event.target.closest("[data-null-toggle]");
+  if (nullToggle) { const table = currentTable(), c = draftOf(table, true).columns.find((x) => x.name === nullToggle.closest("tbody[data-col]").dataset.col); c.null = !c.null; saveEdits(); renderDetail(); return; }
+  const delCol = event.target.closest("[data-del-col]");
+  if (delCol && !confirm(`Remove the column ${delCol.dataset.delCol}?`)) return;
+  if (delCol) { const table = currentTable(), d = draftOf(table, true); d.columns = d.columns.filter((c) => c.name !== delCol.dataset.delCol); saveEdits(); renderDetail(); return; }
+  if (event.target.closest("[data-add-col]")) {
+    const table = currentTable(), d = draftOf(table, true);
+    let n = 1; while (d.columns.some((c) => c.name === `new_column_${n}`)) n++;
+    d.columns.push({ name: `new_column_${n}`, type: "text", null: true, __orig: null });
+    saveEdits(); renderDetail(); return;
+  }
+  if (event.target.closest("[data-edit-discard]")) { delete state.tableEdits[state.selected]; saveEdits(); renderDetail(); return; }
+  if (event.target.closest("[data-edit-send]")) { sendTableEdits(); return; }
+  const row = event.target.closest("tbody[data-row]");
+  if (row && !getSelection().toString()) {
+    const inModal = event.currentTarget === $("modal"), editing = !!row.closest(".cols-table.editing");
+    const toggle = () => { const k = row.dataset.row; state.openRows.has(k) ? state.openRows.delete(k) : state.openRows.add(k); if (inModal) renderModal(); else renderDetail(); };
+    // In an editable table, wait a moment: a double click edits a value and does not open the row.
+    clearTimeout(rowClickTimer);
+    if (editing && event.detail === 1) rowClickTimer = setTimeout(toggle, 240); else if (!editing) toggle();
+    return;
+  }
+  if (event.target.closest("[data-show-card]")) { state.showCard = state.showCard === state.selected ? null : state.selected; renderDetail(); return; }
+  const answer = event.target.closest("[data-answer]");
+  if (answer) { await answerQuestion(Number(answer.dataset.answer)); return; }
+  const goto = event.target.closest("[data-goto-comment]");
+  if (goto) { showComment(goto.dataset.gotoComment, goto); return; }
+  const cardDiff = event.target.closest("[data-card-diff]");
+  if (cardDiff) {
+    const r = Number(cardDiff.dataset.cardDiff), opened = state.diff === r && state.diffIn === "card";
+    state.diffIn = opened ? null : "card"; state.diff = opened ? null : r; renderDetail(); return;
+  }
+  if (event.target.closest("[data-follow]")) {
+    state.followOpen = state.followOpen === state.selected ? null : state.selected; renderDetail();
+    if (state.followOpen && $("followup")) $("followup").focus({ preventScroll: true });
+    return;
+  }
+  if (event.target.closest("[data-follow-cancel]")) { state.followOpen = null; renderDetail(); return; }
+  if (event.target.closest("[data-follow-send]")) { await sendFollowUp(); return; }
+  if (event.target.closest("[data-col-toggle]")) { setCommentsOpen(!state.commentsOpen); return; }
+  if (event.target.closest("[data-pop-close]")) { closePopover(); return; }
+  const mini = event.target.closest("[data-pop]");
+  if (mini) {
+    const id = mini.dataset.pop;
+    state.pop = state.pop && state.pop.id === id ? null : { id, top: mini.getBoundingClientRect().top };
+    renderComments();
+    return;
+  }
+  if (event.target.closest("[data-path-toggle]") && !window.getSelection().toString()) { state.pathOpen = !state.pathOpen; renderDetail(); return; }
+  const markAllButton = event.target.closest("[data-mark-all]");
+  if (markAllButton) { markAll(markAllButton.dataset.markAll === "resolved"); return; }
+  const resolve = event.target.closest("[data-resolve]");
+  if (resolve) {
+    event.preventDefault();
+    const card = resolve.closest(".change-card");
+    if (card && !card.classList.contains("resolved")) { card.classList.add("leaving"); await new Promise((ok) => setTimeout(ok, 280)); state.showCard = null; }
+    toggleResolved(resolve.dataset.resolve);
+    return;
+  }
+  const toggle = event.target.closest("[data-json-toggle]");
+  if (toggle) {
+    const key = toggle.dataset.jsonToggle, box = toggle.closest(".jsonbox");
+    state.collapsedJson[key] = !state.collapsedJson[key];
+    box.classList.toggle("collapsed", state.collapsedJson[key]);
+    toggle.title = toggle.ariaLabel = state.collapsedJson[key] ? "Expandir" : "Colapsar";
+    return;
+  }
+  const copy = event.target.closest("[data-json-copy]");
+  if (copy) {
+    await copyText(JSON.stringify(state.jsonValues[copy.dataset.jsonCopy], null, 2));
+    copy.classList.add("copied"); copy.innerHTML = ICON_CHECK + "Copied";
+    clearTimeout(copy.timer); copy.timer = setTimeout(() => { copy.classList.remove("copied"); copy.innerHTML = ICON_COPY; }, 1400);
+    return;
+  }
+  if (event.target.dataset.closeDiff) { showDiff(null); return; }
+  const ruleRef = event.target.closest("[data-rule]");
+  if (ruleRef) {
+    event.preventDefault();
+    const li = document.getElementById("rule-" + ruleRef.dataset.rule);
+    if (li) { li.scrollIntoView({ block: "center", behavior: "smooth" }); li.classList.remove("flash"); void li.offsetWidth; li.classList.add("flash"); }
+    return;
+  }
+  if (event.target.closest(".diff")) return;
+  const withRev = event.target.closest("[data-rev]");
+  if (withRev && !window.getSelection().toString()) {
+    event.preventDefault();
+    const revision = Number(withRev.dataset.rev);
+    state.diffIn = "thread";
+    showDiff(state.diff === revision ? null : revision);
+    return;
+  }
+  const action = event.target.dataset.action;
+  if (action) await doAction(action);
+}
+for (const box of [$("detail"), $("comments-pane"), $("popover"), $("modal")]) box.addEventListener("click", onClick);
+// A click outside the comment over the page closes it.
+document.addEventListener("click", (event) => { if (state.pop && !event.composedPath().some((n) => n.id === "popover" || (n.dataset && (n.dataset.pop || n.dataset.gotoComment)))) closePopover(); });
+
+// Send a comment, a request for changes, or an approval of the selected endpoint.
+async function doAction(action) {
+  const id = state.selected, module = state.module, text = (state.drafts[id] || "").trim();
+  if (action !== "approve" && !text) { state.error = "Write the change you need."; renderDetail(); $("draft").focus(); return; }
+  try {
+    const base = `/api/modules/${module.id}`;
+    const body = { text };
+    let updated;
+    if (id === "__module__") updated = await api(`${base}/comment`, body);
+    else {
+      if (action === "approve") body.revision = findItem(module, id).revision;
+      updated = await api(`${base}/endpoints/${id}/${action}`, body);
+    }
+    delete state.drafts[id]; state.error = "";
+    state.module = updated;
+    resolveRepliesOf(id);
+    if (action === "approve") {
+      state.justApproved = id;
+      // Go to the next endpoint that is not approved.
+      const items = [...(updated.tables || []), ...updated.endpoints], index = items.findIndex((e) => e.id === id);
+      const rest = [...items.slice(index + 1), ...items.slice(0, index)];
+      const next = rest.find((e) => e.status !== "approved");
+      if (next) { select(next.id); return; }
+    }
+    render();
+  } catch (error) { state.error = error.message; renderDetail(); await refresh(true); }
+}
+
+// ---------------------------------------------------------------- columns and keys
+
+function setCommentsOpen(open) {
+  state.commentsOpen = open; state.pop = null;
+  document.body.classList.toggle("comments-open", open);
+  // Open or collapse: the column takes the default width of that mode. A drag can change it again.
+  document.body.style.removeProperty("--comments-w"); sessionStorage.removeItem("epv.commentsWidth");
+  sessionStorage.setItem("epv.commentsOpen", open ? "1" : "0");
+  renderDetail();
+}
+function setListNarrow(narrow) {
+  if (state.listNarrow !== undefined && state.listNarrow !== narrow) { $("side").style.width = ""; sessionStorage.removeItem("epv.listWidth"); }
+  state.listNarrow = narrow;
+  document.body.classList.toggle("list-narrow", narrow);
+  $("toggle-list").dataset.tip = narrow ? "Make the list wide (Alt + ←)" : "Make the list narrow (Alt + ←)";
+  sessionStorage.setItem("epv.listNarrow", narrow ? "1" : "");
+}
+$("toggle-list").addEventListener("click", () => setListNarrow(!state.listNarrow));
+// A new page opens with all expanded: list 25 %, detail 50 %, comments 25 %.
+// A reload in the same tab (hot reload) keeps the layout of the tab.
+document.body.classList.toggle("comments-open", state.commentsOpen = sessionStorage.getItem("epv.commentsOpen") !== "0");
+setListNarrow(!!sessionStorage.getItem("epv.listNarrow"));
+
+// Go to the endpoint before or after the selected one. The module row is the first.
+function step(delta) {
+  if (!state.module) return;
+  const ids = ["__module__", ...(state.module.tables || []).map((e) => e.id), ...state.module.endpoints.map((e) => e.id)];
+  const next = ids[ids.indexOf(state.selected) + delta];
+  if (!next) return;
+  select(next);
+  centerSelected();
+}
+
+document.addEventListener("keydown", (event) => {
+  const key = (event.altKey && !event.ctrlKey && !event.metaKey) ? event.code : null;
+  let done = true;
+  if (event.target.id === "followup" && event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); sendFollowUp(); return; }
+  if (event.target.dataset && event.target.dataset.question && event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); answerQuestion(Number(event.target.dataset.question)); return; }
+  if (event.target.id === "followup" && event.key === "Escape") { state.followOpen = null; renderDetail(); return; }
+  if (event.key === "Escape" && !$("modal").hidden) { $("modal").hidden = true; return; }
+  if (event.key === "Escape" && state.pop) closePopover();
+  else if (key === "ArrowUp") step(-1);
+  else if (key === "ArrowDown") step(1);
+  else if (key === "ArrowRight") setCommentsOpen(!state.commentsOpen);
+  else if (key === "ArrowLeft") setListNarrow(!state.listNarrow);
+  else if (key === "KeyA") {
+    const button = document.querySelector('[data-action="approve"]');
+    if (button && !button.disabled) doAction("approve");
+  } else if (event.key === "Enter" && !event.isComposing && ((event.ctrlKey || event.metaKey) || (event.target.id === "draft" && !event.shiftKey && !event.altKey))) {
+    // Enter in the box sends the comment. Shift + Enter adds a new line.
+    doAction(state.selected === "__module__" ? "comment" : "request-changes");
+  } else done = false;
+  if (done) event.preventDefault();
+});
+
+// The width of the list can change: drag the edge. The width is kept in this browser.
+(function resizableList() {
+  const aside = $("side"), handle = $("resizer"), KEY = "epv.listWidth";
+  localStorage.removeItem(KEY);
+  const saved = Number(sessionStorage.getItem(KEY));
+  if (saved) aside.style.width = saved + "px";
+  handle.addEventListener("pointerdown", (event) => {
+    event.preventDefault();
+    handle.setPointerCapture(event.pointerId);
+    handle.classList.add("dragging"); document.body.classList.add("resizing");
+    const move = (e) => { aside.style.width = Math.max(state.listNarrow ? 120 : 240, Math.round(e.clientX)) + "px"; };
+    const stop = () => {
+      handle.removeEventListener("pointermove", move); handle.removeEventListener("pointerup", stop);
+      handle.classList.remove("dragging"); document.body.classList.remove("resizing");
+      sessionStorage.setItem(KEY, Math.round(aside.getBoundingClientRect().width));
+    };
+    handle.addEventListener("pointermove", move); handle.addEventListener("pointerup", stop);
+  });
+  handle.addEventListener("dblclick", () => { aside.style.width = ""; sessionStorage.removeItem(KEY); });
+})();
+
+// The width of the comments column can change, open or collapsed. Open or collapse goes back to the default width.
+(function resizableComments() {
+  const handle = $("resizer-comments"), KEY = "epv.commentsWidth";
+  const set = (px) => document.body.style.setProperty("--comments-w", px ? px + "px" : "");
+  set(Number(sessionStorage.getItem(KEY)) || 0);
+  handle.addEventListener("pointerdown", (event) => {
+    event.preventDefault();
+    try { handle.setPointerCapture(event.pointerId); } catch (e) { /* no capture */ }
+    handle.classList.add("dragging"); document.body.classList.add("resizing");
+    let width = 0;
+    const move = (e) => { width = Math.max(state.commentsOpen ? 280 : 128, Math.min(Math.round(window.innerWidth - e.clientX), Math.round(window.innerWidth * .6))); set(width); };
+    const stop = () => {
+      handle.removeEventListener("pointermove", move); handle.removeEventListener("pointerup", stop);
+      handle.classList.remove("dragging"); document.body.classList.remove("resizing");
+      if (width) sessionStorage.setItem(KEY, width);
+    };
+    handle.addEventListener("pointermove", move); handle.addEventListener("pointerup", stop);
+  });
+  handle.addEventListener("dblclick", () => { set(0); sessionStorage.removeItem(KEY); });
+})();
+
+// Hot reload: when index.html changes on disk, the page loads it again.
+// The drafts that David is writing are kept across the reload.
+(function hotReload() {
+  const KEY = "epv.drafts";
+  try { Object.assign(state.drafts, JSON.parse(sessionStorage.getItem(KEY) || "{}")); } catch (e) { /* no drafts */ }
+  sessionStorage.removeItem(KEY);
+  let page = null;
+  setInterval(async () => {
+    try {
+      const text = await (await fetch("/", { cache: "no-store" })).text();
+      if (page === null) { page = text; return; }
+      if (text !== page) { sessionStorage.setItem(KEY, JSON.stringify(state.drafts)); location.reload(); }
+    } catch (e) { /* The server is not there. The next cycle tries again. */ }
+  }, 1500);
+})();
+
+refresh(true);
+setInterval(() => refresh(false), 3000);
+</script>
+</body>
+</html>
