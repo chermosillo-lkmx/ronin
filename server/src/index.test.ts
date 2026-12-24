@@ -1430,6 +1430,28 @@ test("GET/PUT /api/backend-builder/settings y GET status; URL inválida → 400"
   assert.match((status.body as any).hint, /^Arráncalo a mano: cd \/z && python3 server\.py$/);
 });
 
+test("PUT /api/backend-builder/settings con otra carpeta: para sólo el supervisor propio y lo relanza con la nueva", async () => {
+  const token = ensureCapabilityToken();
+  let stored = { backendBuilderDir: "/bb", apiRepos: [{ repo: "a" }] };
+  const app = createApp({ backendBuilder: { read: () => stored, save: (input) => { stored = { ...stored, ...(input as object) }; return stored; } } });
+  const events: string[] = [];
+  const fake = (dir: string) => ({
+    start: async () => { events.push(`start ${dir}`); },
+    stop: async () => { events.push(`stop ${dir}`); },
+    status: () => ({ state: "running-own" as const, dir, hint: `Arráncalo a mano: cd ${dir} && python3 server.py` }),
+  });
+  app.locals.builderSupervisor = fake("/bb");
+  app.locals.makeBuilderSupervisor = (dir: string) => { events.push(`make ${dir}`); return fake(dir); };
+  const headers = { "x-ronin-capability": token };
+
+  assert.equal((await invokeRequest(app, "PUT", "/api/backend-builder/settings", { headers, body: { apiRepos: [{ repo: "b" }] } })).status, 200);
+  assert.deepEqual(events, [], "misma carpeta: no se toca el supervisor");
+
+  assert.equal((await invokeRequest(app, "PUT", "/api/backend-builder/settings", { headers, body: { backendBuilderDir: "/nuevo" } })).status, 200);
+  assert.deepEqual(events, ["stop /bb", "make /nuevo", "start /nuevo"]);
+  assert.equal((await invokeGet(app, "/api/backend-builder/status")).body.dir, "/nuevo");
+});
+
 test("runConfiguredClaude pasa el comando y args del motor al ejecutor inyectado", async () => {
   let received: { timeoutMs?: number; maxBytes?: number; command?: string; args?: string[] } | undefined;
   const runClaude = runConfiguredClaude(

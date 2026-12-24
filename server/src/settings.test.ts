@@ -243,3 +243,24 @@ test("ajustes del backend builder: defaults, saneado de apiRepos y persistencia"
     assert.deepEqual(readEngine(file), DEFAULT_ENGINE);
   } finally { rmSync(base, { recursive: true, force: true }); }
 });
+
+test("ajustes del backend builder: `~` se expande y una carpeta relativa se rechaza (también lo ya guardado)", async () => {
+  const { readBackendBuilderSettings, saveBackendBuilderSettings, defaultBackendBuilderDir } = await import("./settings.js");
+  const { homedir } = await import("node:os");
+  const base = mkdtempSync(join(tmpdir(), "cowork-bb-"));
+  const file = join(base, "settings.json");
+  try {
+    assert.equal(saveBackendBuilderSettings({ backendBuilderDir: "~/code/bb" }, file).backendBuilderDir, join(homedir(), "code/bb"));
+    assert.equal(readBackendBuilderSettings(file).backendBuilderDir, join(homedir(), "code/bb"));
+    assert.equal(saveBackendBuilderSettings({ backendBuilderDir: "~" }, file).backendBuilderDir, homedir());
+    for (const bad of ["tools/backend-builder", "./bb", "~otro/bb"]) {
+      assert.throws(() => saveBackendBuilderSettings({ backendBuilderDir: bad }, file), (e: Error) => /ruta absoluta/.test(e.message) && e.message.includes(bad), bad);
+    }
+    assert.equal(readBackendBuilderSettings(file).backendBuilderDir, homedir());
+
+    writeFileSync(file, JSON.stringify({ backendBuilder: { backendBuilderDir: "~/viejo/bb" } }));
+    assert.equal(readBackendBuilderSettings(file).backendBuilderDir, join(homedir(), "viejo/bb"));
+    writeFileSync(file, JSON.stringify({ backendBuilder: { backendBuilderDir: "relativo/bb" } }));
+    assert.equal(readBackendBuilderSettings(file).backendBuilderDir, defaultBackendBuilderDir());
+  } finally { rmSync(base, { recursive: true, force: true }); }
+});

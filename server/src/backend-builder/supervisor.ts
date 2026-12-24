@@ -155,7 +155,8 @@ export function createBuilderSupervisor(deps: BuilderSupervisorDeps) {
       armHealth();
       await begin();
     },
-    stop(): void {
+    /** Para la vigilancia y mata sólo el hijo propio; resuelve cuando salió (o tras el SIGKILL). */
+    stop(): Promise<void> {
       stopped = true;
       if (healthTimer) { unschedule(healthTimer); healthTimer = undefined; }
       if (restartTimer) { unschedule(restartTimer); restartTimer = undefined; }
@@ -163,12 +164,14 @@ export function createBuilderSupervisor(deps: BuilderSupervisorDeps) {
       child = undefined;
       state = "stopped";
       error = undefined;
-      if (!own) return;
-      let exited = false;
-      own.once("exit", () => { exited = true; });
-      own.kill("SIGTERM");
-      // Sin `detached`: si Ronin muere a la fuerza no hay quien limpie, así que se escala a SIGKILL.
-      schedule(() => { if (!exited) own.kill("SIGKILL"); }, KILL_GRACE_MS);
+      if (!own) return Promise.resolve();
+      return new Promise<void>((resolveStop) => {
+        let exited = false;
+        own.once("exit", () => { exited = true; resolveStop(); });
+        own.kill("SIGTERM");
+        // Sin `detached`: si Ronin muere a la fuerza no hay quien limpie, así que se escala a SIGKILL.
+        schedule(() => { if (!exited) own.kill("SIGKILL"); resolveStop(); }, KILL_GRACE_MS);
+      });
     },
     status(): BuilderStatus {
       return { state, dir: deps.dir, ...(error ? { error } : {}), hint };

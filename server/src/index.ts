@@ -706,12 +706,17 @@ app.put("/api/engine", (req, res) => {
 app.get("/api/backend-builder/settings", (_req, res) => {
   res.json(backendBuilderApi.read());
 });
-app.put("/api/backend-builder/settings", (req, res) => {
+app.put("/api/backend-builder/settings", async (req, res) => {
+  let saved: BackendBuilderSettings;
+  const previousDir = backendBuilderApi.read().backendBuilderDir;
   try {
-    res.json(backendBuilderApi.save(req.body));
+    saved = backendBuilderApi.save(req.body);
   } catch (error) {
     res.status(400).json({ error: (error as Error).message });
+    return;
   }
+  if (saved.backendBuilderDir !== previousDir) await restartBuilderSupervisor(app, saved.backendBuilderDir);
+  res.json(saved);
 });
 app.get("/api/backend-builder/status", (_req, res) => {
   res.json(builderStatus());
@@ -1490,6 +1495,29 @@ function listenOnLoopback(app: express.Express, port: number): Promise<Server> {
   });
 }
 
+type BuilderSupervisorLike = Pick<BuilderSupervisor, "start" | "stop" | "status">;
+let builderSwap: Promise<void> = Promise.resolve();
+
+/**
+ * Cambió la carpeta del builder: para el supervisor vigente (que sólo mata el hijo que lanzó él,
+ * nunca un builder externo) y arranca otro con la carpeta nueva. Sin supervisor en marcha (tests,
+ * `COWORK_BACKEND_BUILDER=0`) no hace nada. En serie: dos PUT seguidos no dejan dos supervisores.
+ */
+export function restartBuilderSupervisor(app: express.Express, dir: string): Promise<void> {
+  builderSwap = builderSwap.then(async () => {
+    const current = app.locals.builderSupervisor as BuilderSupervisorLike | undefined;
+    const make = app.locals.makeBuilderSupervisor as ((dir: string) => BuilderSupervisorLike) | undefined;
+    if (!current || !make) return;
+    app.locals.builderSupervisor = undefined;
+    await current.stop();
+    if (app.locals.makeBuilderSupervisor !== make) return; // se apagó el background mientras tanto
+    const next = make(dir);
+    app.locals.builderSupervisor = next;
+    void next.start().catch((error) => console.warn(`[backend-builder] ${(error as Error).message}`));
+  }).catch((error) => console.warn(`[backend-builder] ${(error as Error).message}`));
+  return builderSwap;
+}
+
 async function startDefaultBackground(app: express.Express): Promise<Cleanup> {
   const cleanups: Cleanup[] = [];
   try {
@@ -1513,11 +1541,16 @@ async function startDefaultBackground(app: express.Express): Promise<Cleanup> {
     if (process.env.COWORK_BACKEND_BUILDER !== "0") {
       const readSettings = app.locals.backendBuilderSettings as (() => BackendBuilderSettings) | undefined ?? readBackendBuilderSettings;
       const { backendBuilderDir } = readSettings();
-      const builderSupervisor = createBuilderSupervisor({ dir: backendBuilderDir, probe: createBuilderProbe(backendBuilderDir) });
+      const makeBuilderSupervisor = (dir: string): BuilderSupervisor => createBuilderSupervisor({ dir, probe: createBuilderProbe(dir) });
+      const builderSupervisor = makeBuilderSupervisor(backendBuilderDir);
       app.locals.builderSupervisor = builderSupervisor;
-      cleanups.push(() => {
-        builderSupervisor.stop();
+      app.locals.makeBuilderSupervisor = makeBuilderSupervisor;
+      cleanups.push(async () => {
+        // El vigente, no el del arranque: cambiar la carpeta en Ajustes lo reemplaza.
+        const current = app.locals.builderSupervisor as BuilderSupervisor | undefined;
+        app.locals.makeBuilderSupervisor = undefined;
         app.locals.builderSupervisor = undefined;
+        await current?.stop();
       });
       void builderSupervisor.start().catch((error) => console.warn(`[backend-builder] ${(error as Error).message}`));
     }

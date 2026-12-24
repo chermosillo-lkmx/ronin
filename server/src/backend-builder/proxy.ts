@@ -1,4 +1,5 @@
 import { request, type IncomingMessage, type OutgoingHttpHeaders } from "node:http";
+import { pipeline } from "node:stream";
 import type { Request, Response } from "express";
 import { readBackendBuilderSettings } from "../settings.js";
 import { readBuilderPort } from "./supervisor.js";
@@ -91,7 +92,13 @@ export function createBuilderProxy(deps: BuilderProxyDeps) {
         if (value !== undefined) out[name] = value;
       }
       res.writeHead(reply.statusCode ?? 502, out);
-      reply.pipe(res);
+      // Si el builder muere a media respuesta, `pipe` dejaría `res` abierta para siempre (el timeout
+      // de inactividad ya no aplica): se corta la respuesta de Ronin para que el cliente se entere.
+      reply.on("aborted", () => res.destroy());
+      reply.on("error", () => res.destroy());
+      pipeline(reply, res, (error) => {
+        if (error) res.destroy(error);
+      });
     });
     upstream.on("timeout", () => upstream.destroy(new Error("timeout")));
     upstream.on("error", unavailable);

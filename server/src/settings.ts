@@ -202,8 +202,22 @@ function sanitizeApiRepos(raw: unknown, strict: boolean): ApiRepo[] {
   return out;
 }
 
+/**
+ * Carpeta del builder: `~` y `~/…` se expanden al home; el resultado debe ser una ruta absoluta
+ * (el supervisor y el `verifyCmd` de «Definir API» la usan tal cual). Relativa → `undefined`.
+ */
+export function normalizeBackendBuilderDir(value: string): string | undefined {
+  const trimmed = value.trim();
+  const expanded = trimmed === "~" ? homedir() : trimmed.startsWith("~/") ? join(homedir(), trimmed.slice(2)) : trimmed;
+  return expanded && isAbsolute(expanded) ? resolve(expanded) : undefined;
+}
+
 function sanitizeBackendBuilder(raw: any, strict: boolean): Partial<BackendBuilderSettings> {
-  const dir = typeof raw?.backendBuilderDir === "string" ? raw.backendBuilderDir.trim() : "";
+  const rawDir = typeof raw?.backendBuilderDir === "string" ? raw.backendBuilderDir.trim() : "";
+  const dir = rawDir ? normalizeBackendBuilderDir(rawDir) : undefined;
+  if (rawDir && !dir && strict) {
+    throw new Error(`Carpeta del builder inválida: ${rawDir} (usa una ruta absoluta, p. ej. /Users/tú/code/claude-cowork/tools/backend-builder, o empieza con ~/)`);
+  }
   return {
     ...(dir ? { backendBuilderDir: dir } : {}),
     ...(Array.isArray(raw?.apiRepos) ? { apiRepos: sanitizeApiRepos(raw.apiRepos, strict) } : {}),

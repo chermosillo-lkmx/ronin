@@ -236,3 +236,32 @@ test("builderJson: ruta no permitida → 404 sin red; builder caído → 502", a
   assert.equal(down.status, 502);
   assert.equal((down.body as { error: string }).error, "BUILDER_UNAVAILABLE");
 });
+
+test("proxy: el builder muere a media respuesta → la respuesta de Ronin termina (no se cuelga)", async () => {
+  const builder = await fakeBuilder((_seen, res) => {
+    res.writeHead(200, { "content-type": "application/json", "content-length": "1000" });
+    res.write("{\"parcial\":");
+    setTimeout(() => res.socket?.destroy(), 20);
+  });
+  const { server, port } = await listen(proxyApp(builder.port));
+  try {
+    const outcome = await new Promise<string>((resolve) => {
+      const timer = setTimeout(() => resolve("colgado"), 2_000);
+      const req = request({ host: "127.0.0.1", port, method: "GET", path: "/api/backend-builder/b/api/modules" }, (res) => {
+        res.on("data", () => {});
+        res.on("end", () => { clearTimeout(timer); resolve("end"); });
+        res.on("aborted", () => { clearTimeout(timer); resolve("aborted"); });
+        res.on("error", () => { clearTimeout(timer); resolve("error"); });
+        res.on("close", () => { clearTimeout(timer); resolve("close"); });
+      });
+      req.on("error", () => { clearTimeout(timer); resolve("error"); });
+      req.end();
+    });
+    assert.notEqual(outcome, "colgado");
+  } finally {
+    server.closeAllConnections();
+    await close(server);
+    builder.server.closeAllConnections();
+    await close(builder.server);
+  }
+});

@@ -193,3 +193,20 @@ test("spawn lanzado por la vigilancia que falla con ENOENT no se reintenta antes
   health(h).fn(); await flush(); await flush();
   assert.equal(h.spawned.length, 2);
 });
+
+test("stop devuelve una promesa que espera la salida del hijo propio (y resuelve ya si no hay hijo)", async () => {
+  const ext = harness({ probe: async () => true });
+  await ext.sup.start();
+  await ext.sup.stop();
+  assert.equal(ext.spawned.length, 0);
+
+  const h = harness({ probe: async () => h.spawned.length > 0 });
+  await h.sup.start();
+  let done = false;
+  const stopping = h.sup.stop().then(() => { done = true; });
+  await flush();
+  assert.equal(done, false);
+  h.spawned[0].child.emit("exit", 0, "SIGTERM");
+  await stopping;
+  assert.equal(done, true);
+});
