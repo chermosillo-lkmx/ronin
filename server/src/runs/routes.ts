@@ -1,13 +1,17 @@
 import { Router } from "express";
 import type { PerfEvent } from "../perf/journal.js";
 import { isSafeSessionName } from "../session-name.js";
-import { buildRun, listRuns, type Delivery, type StageMeta } from "./model.js";
+import { buildRun, listRuns, type Delivery, type RunLaunchContext, type StageMeta } from "./model.js";
 import { renderRunReport } from "./report-html.js";
 
 export interface RunsRouterDeps {
   readEvents(): PerfEvent[];
   currentStages(workflowId: string): StageMeta[] | null;
-  legacyDelivery(session: string): Delivery | null;
+  /**
+   * Buscador de la entrega heredada (EVIDENCIA-*.md de sesiones sin evento `delivery`), uno por
+   * petición: así el listado de worktrees se lee una sola vez aunque la lista tenga muchas sesiones.
+   */
+  legacyLookup(): (session: string, run: RunLaunchContext) => Delivery | null;
   now(): number;
 }
 
@@ -29,7 +33,8 @@ export function createRunsRouter(deps: RunsRouterDeps): Router {
       res.status(400).json({ error: "workflowId requerido", code: "WORKFLOW_ID_REQUIRED" });
       return;
     }
-    const legacy = (session: string) => (isSafeSessionName(session) ? deps.legacyDelivery(session) : null);
+    const lookup = deps.legacyLookup();
+    const legacy = (session: string, run: RunLaunchContext) => (isSafeSessionName(session) ? lookup(session, run) : null);
     res.json({ items: listRuns(deps.readEvents(), workflowId, deps.currentStages, legacy) });
   });
 
@@ -41,14 +46,15 @@ export function createRunsRouter(deps: RunsRouterDeps): Router {
     }
     const events = deps.readEvents();
     const mine = events.filter((e) => "session" in e && e.session === session);
-    const launch = mine.filter((e) => e.type === "launch").at(-1);
+    const launch = mine.filter((e): e is Extract<PerfEvent, { type: "launch" }> => e.type === "launch").at(-1);
     if (!launch) {
       res.status(404).json({ error: "ejecución no encontrada", code: "RUN_NOT_FOUND" });
       return;
     }
     const current = launch.workflowId ? deps.currentStages(launch.workflowId) : null;
     const hasDelivery = mine.some((e) => e.type === "delivery");
-    const run = buildRun(events, session, current, hasDelivery ? null : deps.legacyDelivery(session));
+    const ctx: RunLaunchContext = { createdAt: launch.createdAt, ...(launch.ticket !== undefined ? { ticket: launch.ticket } : {}) };
+    const run = buildRun(mine, session, current, hasDelivery ? null : deps.legacyLookup()(session, ctx));
     if (!run) {
       res.status(404).json({ error: "ejecución no encontrada", code: "RUN_NOT_FOUND" });
       return;

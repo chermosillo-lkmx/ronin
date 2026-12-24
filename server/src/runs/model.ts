@@ -14,7 +14,8 @@ import {
 export interface StageMeta { key: string; label: string; executor?: string; gate: boolean; maxRetries?: number; summary?: string }
 export type AttemptResult = "pass" | "fail" | "technical" | "cached" | "override" | "no-gate";
 export interface GateAttempt { result: AttemptResult; at: number; durationMs?: number; verdict?: string; reason?: string; by?: string }
-export type StageState = "passed" | "failed" | "blocked" | "reached" | "not-reached";
+/** `no-gate`: el gate no tenía qué revisar; no es un pase (aunque, como un pase, despeja un bloqueo). */
+export type StageState = "passed" | "no-gate" | "failed" | "blocked" | "reached" | "not-reached";
 export interface RunStage extends StageMeta {
   firstAt?: number;
   lastAt?: number;
@@ -134,7 +135,11 @@ function legacyStages(journalKeys: string[], gateKeys: Set<string>, current: Sta
 }
 
 export function buildRun(events: RunEvent[], session: string, current?: StageMeta[] | null, extraDelivery?: Delivery | null): RunDetail | null {
-  const mine = events.filter((e) => "session" in e && e.session === session);
+  return buildRunOf(events.filter((e) => "session" in e && e.session === session), session, current, extraDelivery);
+}
+
+/** `buildRun` sobre los eventos de la sesión ya separados. */
+function buildRunOf(mine: RunEvent[], session: string, current?: StageMeta[] | null, extraDelivery?: Delivery | null): RunDetail | null {
   const launch = mine.filter((e): e is RunLaunchEvent => e.type === "launch").at(-1);
   if (!launch) return null;
 
@@ -174,7 +179,9 @@ export function buildRun(events: RunEvent[], session: string, current?: StageMet
       ? "not-reached"
       : isBlocked
         ? "blocked"
-        : decisive && PASSING.includes(decisive.result)
+        : decisive?.result === "no-gate"
+          ? "no-gate"
+          : decisive && PASSING.includes(decisive.result)
           ? "passed"
           : decisive?.result === "fail"
             ? "failed"
@@ -217,26 +224,36 @@ export function buildRun(events: RunEvent[], session: string, current?: StageMet
   };
 }
 
-/** Resúmenes de las corridas (con `launch`) del workflow dado, la más reciente primero. */
+/** Lanzamiento de una corrida, para que la entrega heredada sólo tome evidencia propia. */
+export interface RunLaunchContext { createdAt: number; ticket?: string }
+
 /**
- * `legacy` is the same fallback the report route uses: consulted only for sessions without a
- * `delivery` event, so a run's verdict in the list always matches its report.
+ * Resúmenes de las corridas (con `launch`) del workflow dado, la más reciente primero. `legacy` es
+ * el mismo respaldo que usa la ruta del reporte: sólo se consulta para sesiones sin evento
+ * `delivery`, así el veredicto de la lista coincide siempre con el de su reporte.
  */
 export function listRuns(
   events: RunEvent[],
   workflowId?: string,
   current?: (id: string) => StageMeta[] | null,
-  legacy?: (session: string) => Delivery | null,
+  legacy?: (session: string, run: RunLaunchContext) => Delivery | null,
 ): RunSummary[] {
-  const sessions = dedupe(
-    events.filter((e): e is RunLaunchEvent => e.type === "launch" && (workflowId === undefined || e.workflowId === workflowId)),
-    (e) => e.session,
-  );
+  const bySession = new Map<string, RunEvent[]>();
+  for (const e of events) {
+    if (!("session" in e)) continue;
+    const list = bySession.get(e.session);
+    if (list) list.push(e);
+    else bySession.set(e.session, [e]);
+  }
   const runs: RunSummary[] = [];
-  for (const l of sessions) {
-    const hasDelivery = events.some((e) => e.type === "delivery" && "session" in e && e.session === l.session);
-    const extra = !hasDelivery && legacy ? legacy(l.session) : null;
-    const r = buildRun(events, l.session, l.workflowId && current ? current(l.workflowId) : null, extra);
+  for (const [session, mine] of bySession) {
+    const launch = mine.filter((e): e is RunLaunchEvent => e.type === "launch").at(-1);
+    if (!launch || (workflowId !== undefined && !mine.some((e) => e.type === "launch" && e.workflowId === workflowId))) continue;
+    const hasDelivery = mine.some((e) => e.type === "delivery");
+    const ctx: RunLaunchContext = { createdAt: launch.createdAt, ...(launch.ticket !== undefined ? { ticket: launch.ticket } : {}) };
+    const extra = !hasDelivery && legacy ? legacy(session, ctx) : null;
+    const firstLaunch = mine.find((e): e is RunLaunchEvent => e.type === "launch" && (workflowId === undefined || e.workflowId === workflowId))!;
+    const r = buildRunOf(mine, session, firstLaunch.workflowId && current ? current(firstLaunch.workflowId) : null, extra);
     if (!r) continue;
     const { stages: _stages, delivery: _delivery, legacyStages: _legacy, ...summary } = r;
     runs.push(summary);

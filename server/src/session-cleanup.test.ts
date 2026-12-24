@@ -26,8 +26,9 @@ function cleanupFixture(options: {
   const deps: CleanupDeps = {
     readLaunch: () => options.launch === undefined ? managedLaunch() : options.launch,
     cycleFor: () => cycle,
-    captureDelivery: (name, worktree, cycleDir) => {
+    captureDelivery: (name, worktree, cycleDir, run) => {
       calls.push(`capture:${name}:${worktree}:${cycleDir === cycle}`);
+      if (run) calls.push(`run:${run.createdAt}:${run.ticket ?? ""}`);
       if (options.captureThrows) throw new Error("boom");
     },
     removeWorktree: async () => {
@@ -158,6 +159,20 @@ test("cleanupSession: captureDelivery va antes de removeWorktree; si lanza, el r
   } finally {
     ok.dispose();
     bad.dispose();
+  }
+});
+
+test("cleanupSession: captureDelivery recibe el lanzamiento (createdAt y ticket) para no atribuir evidencia ajena", async () => {
+  const f = cleanupFixture({ containerIds: [], launch: { ...managedLaunch(), createdAt: 123, inputs: { ticket: "PW-1" } } });
+  const legacy = cleanupFixture({ containerIds: [] });
+  try {
+    await cleanupSession("cowork-clean", f.deps);
+    await cleanupSession("cowork-clean", legacy.deps);
+    assert.ok(f.calls.includes("run:123:PW-1"));
+    assert.ok(!legacy.calls.some((c) => c.startsWith("run:")), "sin createdAt no hay contexto");
+  } finally {
+    f.dispose();
+    legacy.dispose();
   }
 });
 

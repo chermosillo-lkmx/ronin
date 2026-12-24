@@ -5,7 +5,7 @@ import { cycleDirForSession, readFlow, readVerifyState, sentinelMtime } from "..
 import { DEFAULT_GATE_RETRIES } from "../verify-driver.js";
 import type { WfStage } from "../workflow.js";
 import { buildReport, reportFrom, type Bucket, type PerfReport } from "./aggregate.js";
-import { extractDelivery, readDeliveryFiles } from "../runs/delivery.js";
+import { extractDelivery, readDeliveryFiles, runContextOf } from "../runs/delivery.js";
 import { createJournal, type PerfJournal } from "./journal.js";
 import { createPerfRecorder, type PerfRecorder } from "./recorder.js";
 import { sampleMachine } from "./sampler.js";
@@ -66,8 +66,9 @@ export function getPerfRecorder(): PerfRecorder {
       return new Set(inv.sessions.filter((x) => x.kind === "managed").map((x) => x.name));
     },
     deliveryFor: (s) => {
-      const worktree = (readLaunchRecord(s) as { worktree?: unknown } | null)?.worktree;
-      const texts = readDeliveryFiles(typeof worktree === "string" ? worktree : null, cycleDirForSession(s));
+      const launch = readLaunchRecord(s);
+      const worktree = (launch as { worktree?: unknown } | null)?.worktree;
+      const texts = readDeliveryFiles(typeof worktree === "string" ? worktree : null, cycleDirForSession(s), runContextOf(launch));
       return extractDelivery(texts, Date.now());
     },
     sample: sampleMachine,

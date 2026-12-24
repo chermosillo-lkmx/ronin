@@ -160,3 +160,11 @@ export const SYN_CLOSED: RunEvent[] = [
   ...SYN_OPEN.map((e) => ({ ...e, session: "syn-closed" }) as RunEvent),
   { t: SYN_T0 + 20 * MIN, type: "close", session: "syn-closed", at: SYN_T0 + 20 * MIN },
 ];
+
+/** SYN_MERGE_RETRY con otro desenlace del gate pre-merge (mismos lanzamiento, etapas y entrega). */
+export function synMergeWith(gates: Array<Partial<RunGateEvent> & Pick<RunGateEvent, "status" | "attempts"> & { min: number }>): RunEvent[] {
+  return [
+    ...SYN_MERGE_RETRY.filter((e) => e.type !== "gate"),
+    ...gates.map(({ min, ...extra }) => gate("syn-merge", "pre-merge", min, extra)),
+  ];
+}

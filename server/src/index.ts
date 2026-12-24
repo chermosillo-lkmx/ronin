@@ -8,7 +8,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { LEARNED_SKILLS, MEMORY, PERF, PORT, REPORT_SCHEDULE, VERIFY_GATE } from "./config.js";
 import { getJournal, getPerfRecorder, perfReport, stageSnapshotOf, startPerfRecorder } from "./perf/service.js";
-import { legacyDelivery } from "./runs/delivery.js";
+import { createLegacyDelivery } from "./runs/delivery.js";
 import { createRunsRouter } from "./runs/routes.js";
 import { adoptSession, releaseAdoption } from "./engine.js";
 import { AdoptCommitError, AdoptValidationError, type AdoptErrorCode } from "./adopt.js";
@@ -479,7 +479,7 @@ app.use("/api/runs", createRunsRouter({
     const item = findWorkflowCatalogItem(id, catalogDirectory);
     return item ? stageSnapshotOf(item.config.stages) : null;
   },
-  legacyDelivery: (session) => legacyDelivery(session),
+  legacyLookup: () => createLegacyDelivery(),
   now: () => Date.now(),
 }));
 const mcpMemory = options.mcpMemory ?? createMemoryPort(memoryApi.store());

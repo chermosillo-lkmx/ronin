@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buildRun, listRuns, OUTCOME_LABEL, type Delivery, type RunDetail, type RunEvent, type RunStage, type StageMeta } from "./model.js";
 import {
-  PW_STAGES, PW_WORKFLOW_ID, REAL_EVENTS, SEC_G01_G02, SYN_CLOSED, SYN_MERGE_RETRY, SYN_OPEN, SYN_OVERRIDE, SYN_PR, VIEW_HEADER, WIZARD_ACTIONS,
+  PW_STAGES, PW_WORKFLOW_ID, REAL_EVENTS, synMergeWith, SEC_G01_G02, SYN_CLOSED, SYN_MERGE_RETRY, SYN_OPEN, SYN_OVERRIDE, SYN_PR, VIEW_HEADER, WIZARD_ACTIONS,
 } from "./fixtures.js";
 import { CANCELLED_REASON, CHANGED_REASON, DIRTY_REASON, PROVISION_FAILED_REASON, TIMEOUT_REASON, UNREADABLE_HEADS_REASON } from "../verify-driver.js";
 
@@ -219,4 +219,38 @@ test("buildRun: launch.stages vacío se trata como ausente (camino legado)", () 
   const r = run(vacio, "cowork-pw-wizard-actions", PW_STAGES);
   assert.equal(r.legacyStages, true);
   assert.ok(r.stages.length > 0);
+});
+
+test("listRuns recorre el diario un número constante de veces, no una por sesión", () => {
+  const events: RunEvent[] = [];
+  for (let i = 0; i < 200; i++) {
+    const session = `s-${i}`;
+    events.push(
+      { t: i, type: "launch", session, repo: "r", workflowId: "wf", createdAt: i },
+      { t: i, type: "stage", session, stage: "planning", at: i + 1 },
+      { t: i, type: "stage", session, stage: "done", at: i + 2 },
+    );
+  }
+  let reads = 0;
+  const counted = new Proxy(events, {
+    get(target, prop, receiver) {
+      if (typeof prop === "string" && /^\d+$/.test(prop)) reads++;
+      return Reflect.get(target, prop, receiver);
+    },
+  });
+  const runs = listRuns(counted, "wf");
+  assert.equal(runs.length, 200);
+  assert.ok(reads <= events.length * 4, `lecturas del diario: ${reads} para ${events.length} eventos`);
+});
+
+test("sin-gate: estado propio (no 'passed'); sigue despejando un bloqueo (R17)", () => {
+  const r = run(synMergeWith([{ min: 15, status: "sin-gate", reason: "sin-gate", attempts: 0, ran: false }]), "syn-merge");
+  assert.equal(stage(r, "pre-merge").state, "no-gate");
+  assert.equal(r.outcome, "delivered");
+  const cleared = run(synMergeWith([
+    { min: 15, status: "failed", attempts: 3 },
+    { min: 25, status: "sin-gate", reason: "sin-gate", attempts: 0, ran: false },
+  ]), "syn-merge");
+  assert.notEqual(cleared.outcome, "blocked");
+  assert.equal(stage(cleared, "pre-merge").state, "no-gate");
 });

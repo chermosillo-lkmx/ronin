@@ -7,15 +7,19 @@ import type { Delivery } from "./model.js";
 import { createRunsRouter } from "./routes.js";
 
 async function withServer(
-  run: (request: (path: string) => Promise<Response>, legacyCalls: string[]) => Promise<void>,
+  run: (request: (path: string) => Promise<Response>, legacyCalls: string[], lookups: { created: number; runs: Map<string, unknown> }) => Promise<void>,
   legacy: Delivery | null = null,
 ): Promise<void> {
   const legacyCalls: string[] = [];
+  const lookups = { created: 0, runs: new Map<string, unknown>() };
   const app = express();
   app.use("/api/runs", createRunsRouter({
     readEvents: () => [...REAL_EVENTS, ...SYN_OVERRIDE],
     currentStages: (id) => (id === PW_WORKFLOW_ID ? PW_STAGES : null),
-    legacyDelivery: (session) => { legacyCalls.push(session); return legacy; },
+    legacyLookup: () => {
+      lookups.created++;
+      return (session, run) => { legacyCalls.push(session); lookups.runs.set(session, run); return legacy; };
+    },
     now: () => Date.UTC(2026, 11, 16, 12),
   }));
   const server = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
@@ -23,7 +27,7 @@ async function withServer(
   });
   try {
     const { port } = server.address() as AddressInfo;
-    await run((path) => fetch(`http://127.0.0.1:${port}/api/runs${path}`), legacyCalls);
+    await run((path) => fetch(`http://127.0.0.1:${port}/api/runs${path}`), legacyCalls, lookups);
   } finally {
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   }
@@ -96,5 +100,16 @@ test("R24: GET /api/runs no consulta la entrega heredada de una sesión con even
     const body = await (await request("?workflowId=wf-sintetico")).json() as { items: { session: string; outcome: string }[] };
     assert.ok(body.items.some((r) => r.session === "syn-override"));
     assert.ok(!legacyCalls.includes("syn-override"));
+  });
+});
+
+test("entrega heredada: un buscador por petición y recibe el lanzamiento de la sesión", async () => {
+  await withServer(async (request, legacyCalls, lookups) => {
+    await request(`?workflowId=${PW_WORKFLOW_ID}`);
+    assert.equal(lookups.created, 1, "el listado de worktrees se cachea por petición");
+    assert.ok(legacyCalls.length >= 2);
+    assert.deepEqual(lookups.runs.get("cowork-pw-view-header"), { createdAt: 1795736337965 });
+    await request("/cowork-pw-view-header/report");
+    assert.equal(lookups.created, 2);
   });
 });

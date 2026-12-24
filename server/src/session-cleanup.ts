@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { readLaunchRecord } from "./sessions.js";
 import { cycleDirForSession, removeCycleDir } from "./stages.js";
 import { removeWorktree } from "./worktree.js";
-import { recordDelivery } from "./runs/delivery.js";
+import { recordDelivery, runContextOf, type RunContext } from "./runs/delivery.js";
 import { getJournal } from "./perf/service.js";
 
 /**
@@ -24,7 +24,7 @@ export interface CleanupDeps {
   readLaunch(name: string): unknown | null;
   cycleFor(name: string): string;
   /** Guarda en el diario la entrega (PRs y evidencia) antes de que el worktree desaparezca. */
-  captureDelivery?(name: string, worktree: string, cycle: string): void;
+  captureDelivery?(name: string, worktree: string, cycle: string, run: RunContext | null): void;
   removeWorktree(repoRoot: string, path: string, branch: string): Promise<{ removed: boolean; kept: boolean }>;
   removeCycleDir(cycle: string): void;
   listContainers(session: string): Promise<string[]>;
@@ -61,7 +61,8 @@ export function matchesSession(name: string, containerName: string): boolean {
 }
 
 export async function cleanupSession(name: string, deps: CleanupDeps): Promise<CleanupReport> {
-  const launch = managedLaunch(deps.readLaunch(name));
+  const rawLaunch = deps.readLaunch(name);
+  const launch = managedLaunch(rawLaunch);
   const cycle = deps.cycleFor(name);
   const cycleExists = existsSync(cycle);
   const report: CleanupReport = {
@@ -87,7 +88,7 @@ export async function cleanupSession(name: string, deps: CleanupDeps): Promise<C
     }
 
     try {
-      deps.captureDelivery?.(name, launch.worktree, cycle);
+      deps.captureDelivery?.(name, launch.worktree, cycle, runContextOf(rawLaunch));
     } catch {
       /* la captura nunca cambia el resultado de la limpieza */
     }
@@ -135,7 +136,7 @@ function containerRows(output: string): Array<{ id: string; name: string }> {
 export const realCleanupDeps: CleanupDeps = {
   readLaunch: readLaunchRecord,
   cycleFor: cycleDirForSession,
-  captureDelivery: (name, worktree, cycle) => recordDelivery(getJournal(), name, worktree, cycle),
+  captureDelivery: (name, worktree, cycle, run) => recordDelivery(getJournal(), name, worktree, cycle, run),
   removeWorktree,
   removeCycleDir,
   listContainers: async (session) => {

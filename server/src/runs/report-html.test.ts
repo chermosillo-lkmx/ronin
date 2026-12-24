@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buildRun, type Delivery, type RunDetail, type RunEvent, type StageMeta } from "./model.js";
-import { PW_STAGES, SEC_G01_G02, SYN_OVERRIDE, VIEW_HEADER, WIZARD_ACTIONS } from "./fixtures.js";
+import { PW_STAGES, SEC_G01_G02, SYN_MERGE_RETRY, SYN_OVERRIDE, VIEW_HEADER, WIZARD_ACTIONS, synMergeWith } from "./fixtures.js";
 import { businessText, gateSummary, renderRunReport } from "./report-html.js";
 
 const OPTS = { generatedAt: Date.UTC(2026, 11, 20, 18, 0), timeZone: "America/Mexico_City" };
@@ -185,4 +185,40 @@ test("businessText: rutas tras ':' y file:// se ocultan", () => {
     assert.ok(!out.includes("/tmp"), out);
     assert.ok(!out.includes("/Users"), out);
   }
+});
+
+test("sin-gate: se ve como 'sin revisión', no como pasó, y no cuenta entre los gates que pasaron", () => {
+  const doc = html(run(synMergeWith([{ min: 15, status: "sin-gate", reason: "sin-gate", attempts: 0, ran: false }]), "syn-merge"));
+  const c = card(doc, "pre-merge");
+  assert.match(c, /sin revisión \(no había qué revisar\)|Sin revisión: no había qué revisar/);
+  assert.ok(!c.includes("Pasó"));
+  assert.match(doc, /<g class="node n-no-gate"/);
+  assert.ok(doc.includes("sin revisión (no había qué revisar)"));
+  assert.match(doc, /0 de 0 gates alcanzados pasaron/);
+});
+
+test("entregado: 'pasó los gates' sólo si todos los gates alcanzados pasaron", () => {
+  const ok = html(run(SYN_MERGE_RETRY, "syn-merge"));
+  assert.ok(ok.includes("El código pasó los gates que se corrieron y se entregó con PR."));
+  const red = run(synMergeWith([{ min: 15, status: "failed", attempts: 1 }]), "syn-merge");
+  assert.equal(red.outcome, "delivered");
+  const doc = html(red);
+  assert.ok(!doc.includes("El código pasó los gates"));
+  assert.ok(doc.includes("Se entregó con PR; 1 gate(s) no quedaron en verde — ver detalle por gate."));
+});
+
+test("businessText: URLs locales se ocultan; llaves AWS y JWT también", () => {
+  for (const local of ["http://localhost:5173/app", "https://127.0.0.1:8443/x?y=1", "http://localhost"]) {
+    const out = businessText(`ver ${local} ahora`);
+    assert.equal(out, "ver (enlace local) ahora", local);
+  }
+  assert.equal(businessText("PR https://github.com/o/r/pull/9"), "PR https://github.com/o/r/pull/9");
+  assert.equal(businessText("http://localhost.example.com/a"), "http://localhost.example.com/a");
+  const aws = businessText("clave AKIAIOSFODNN7EXAMPLE usada");
+  assert.ok(!aws.includes("AKIA"), aws);
+  assert.match(aws, /\[oculto\]/);
+  const jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+  const out = businessText(`token ${jwt} fin`);
+  assert.equal(out, "token [oculto] fin");
+  assert.ok(!businessText(`https://x.example/cb?t=${jwt}`).includes("eyJ"));
 });

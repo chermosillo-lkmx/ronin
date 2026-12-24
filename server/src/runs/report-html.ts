@@ -63,7 +63,10 @@ const PATH_RES: RegExp[] = [
   /(?<![\w./-])[\w.@-]+\/[\w@-]+\.[A-Za-z][\w]{0,5}\b/g, // relativa dir/archivo.ext
   /(?<![\w./-])[\w.@-]+\.(?:log|json|jsonl|out|txt|sh)\b/g, // nombre de log o salida
 ];
-const SECRET_RE = /(?:gh[pousr]_[A-Za-z0-9]{16,}|github_pat_\w{20,}|sk-[\w-]{16,}|xox[abprs]-[\w-]{10,})/g;
+const SECRET_RE = /(?:gh[pousr]_[A-Za-z0-9]{16,}|github_pat_\w{20,}|sk-[\w-]{16,}|xox[abprs]-[\w-]{10,}|AKIA[0-9A-Z]{16}|eyJ[\w-]+\.[\w-]+\.[\w-]+)/g;
+/** URL a la máquina local: al lector de negocio no le sirve y puede filtrar puertos o rutas internas. */
+const LOCAL_URL = /^https?:\/\/(?:[^\s/@]*@)?(?:localhost|127(?:\.\d{1,3}){3}|0\.0\.0\.0|\[::1\])(?=[:/?#]|$)/i;
+const LOCAL_LINK = "(enlace local)";
 const HIDDEN_FILE = "(archivo interno)";
 
 /** Una ruta relativa necesita al menos una letra: `16/12/2026` es una fecha, no una ruta. */
@@ -76,7 +79,7 @@ function cleanUrl(url: string): string {
   return url.replace(/^(https?:\/\/)[^\s/@]*@/, "$1").replace(SECRET_RE, "[oculto]");
 }
 
-/** Quita rutas de archivo, nombres de log y tokens; conserva las URLs http(s) (sin credenciales). */
+/** Quita rutas de archivo, nombres de log y tokens; conserva las URLs http(s) (sin credenciales) salvo las locales. */
 export function businessText(s: string): string {
   const out: string[] = [];
   let last = 0;
@@ -86,7 +89,7 @@ export function businessText(s: string): string {
     return r;
   };
   for (const m of s.matchAll(URL_RE)) {
-    out.push(clean(s.slice(last, m.index)), cleanUrl(m[0]));
+    out.push(clean(s.slice(last, m.index)), LOCAL_URL.test(m[0]) ? LOCAL_LINK : cleanUrl(m[0]));
     last = m.index! + m[0].length;
   }
   out.push(clean(s.slice(last)));
@@ -114,8 +117,9 @@ function capitalize(s: string): string {
 
 const UNCERTAIN = "no registrado (puede que la etapa no existiera en esta corrida)";
 const NOT_REACHED = "no se alcanzó";
+const NO_GATE = "sin revisión (no había qué revisar)";
 
-type Visual = "passed" | "retried" | "intervened" | "blocked" | "failed" | "reached" | "not-reached" | "uncertain";
+type Visual = "passed" | "retried" | "intervened" | "blocked" | "failed" | "reached" | "no-gate" | "not-reached" | "uncertain";
 const VISUAL_LEGEND: Record<Visual, string> = {
   passed: "pasó",
   retried: "pasó tras reintento",
@@ -123,6 +127,7 @@ const VISUAL_LEGEND: Record<Visual, string> = {
   blocked: "bloqueó la entrega",
   failed: "falló (con reintentos disponibles)",
   reached: "se ejecutó",
+  "no-gate": NO_GATE,
   "not-reached": NOT_REACHED,
   uncertain: UNCERTAIN,
 };
@@ -133,6 +138,7 @@ const VISUAL_SHORT: Record<Visual, string> = {
   blocked: "✗ bloqueó",
   failed: "✗ falló",
   reached: "se ejecutó",
+  "no-gate": "– sin revisión",
   "not-reached": NOT_REACHED,
   uncertain: "no registrado",
 };
@@ -142,6 +148,7 @@ function visual(s: RunStage): Visual {
   if (s.state === "not-reached") return "not-reached";
   if (s.state === "blocked") return "blocked";
   if (s.state === "failed") return "failed";
+  if (s.state === "no-gate") return "no-gate";
   if (s.state === "passed") {
     if (s.attempts.some((a) => a.result === "override")) return "intervened";
     if (s.attempts.some((a) => a.result === "fail")) return "retried";
@@ -208,8 +215,10 @@ ${run.ticket ? h`<dt>Sesión</dt><dd>${run.session}</dd>` : ""}
 }
 
 function verdictSection(run: RunDetail): Html {
-  const gates = run.stages.filter((s) => s.gate && s.state !== "not-reached");
+  // Un gate sin nada que revisar no es un gate que pasó: no cuenta en ningún lado de la cuenta.
+  const gates = run.stages.filter((s) => s.gate && s.state !== "not-reached" && s.state !== "no-gate");
   const passedGates = gates.filter((s) => s.state === "passed").length;
+  const notGreen = gates.length - passedGates;
   const retries = run.stages.reduce((n, s) => n + s.attempts.filter((a) => a.result === "fail").length, 0);
   const facts = h`<p class="facts">${passedGates} de ${gates.length} gates alcanzados pasaron · ${retries} ${retries === 1 ? "intento fallido" : "intentos fallidos"} en total</p>`;
   switch (run.outcome) {
@@ -230,7 +239,9 @@ ${facts}</section>`;
     case "delivered":
       return h`<section class="verdict v-ok">
 <p class="big">${OUTCOME_LABEL.delivered}</p>
-<p class="sub">El código pasó los gates que se corrieron y se entregó con PR.</p>
+<p class="sub">${notGreen === 0
+  ? "El código pasó los gates que se corrieron y se entregó con PR."
+  : `Se entregó con PR; ${notGreen} gate(s) no quedaron en verde — ver detalle por gate.`}</p>
 ${facts}</section>`;
     case "done-no-pr":
       return h`<section class="verdict v-neutral">
@@ -349,6 +360,7 @@ function gateResult(s: RunStage, v: Visual): string {
     case "blocked": return `Bloqueó la entrega: agotó sus ${max} intentos sin pasar.`;
     case "failed": return `Falló; todavía tenía intentos disponibles (máximo ${max}).`;
     case "reached": return "Se alcanzó, pero no quedó registrado un resultado.";
+    case "no-gate": return "Sin revisión: no había qué revisar.";
     case "not-reached": return "No se alcanzó: la corrida no llegó a este gate.";
     case "uncertain": return `${UNCERTAIN}.`;
   }
@@ -428,6 +440,8 @@ h3{font-size:15px;margin:0 0 6px}
 .n-blocked rect{stroke-width:3}
 .n-failed rect,.sw.n-failed{fill:var(--bad-bg);stroke:var(--bad);background:var(--bad-bg);border-color:var(--bad)}
 .n-reached rect,.sw.n-reached{fill:var(--info-bg);stroke:var(--info);background:var(--info-bg);border-color:var(--info)}
+.n-no-gate rect,.sw.n-no-gate{fill:var(--grey-bg);stroke:var(--grey);background:var(--grey-bg);border-color:var(--grey)}
+.n-no-gate .st{fill:var(--muted)}
 .n-not-reached rect{fill:#fff;stroke:var(--grey);stroke-dasharray:6 4}
 .n-uncertain rect{fill:#fff;stroke:var(--grey);stroke-dasharray:2 4}
 .n-not-reached text,.n-uncertain text{fill:var(--grey)}
@@ -448,7 +462,7 @@ tbody th{font-weight:600}
 .cards{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .gate-card{border:1px solid var(--line);border-left:5px solid var(--grey);border-radius:8px;padding:12px 14px}
 .gate-card p{margin:4px 0}
-.c-passed{border-left-color:var(--ok)}.c-retried,.c-intervened{border-left-color:var(--warn)}.c-blocked,.c-failed{border-left-color:var(--bad)}.c-reached{border-left-color:var(--info)}
+.c-passed{border-left-color:var(--ok)}.c-retried,.c-intervened{border-left-color:var(--warn)}.c-blocked,.c-failed{border-left-color:var(--bad)}.c-reached{border-left-color:var(--info)}.c-no-gate{border-left-color:var(--grey)}
 .c-not-reached,.c-uncertain{border-style:dashed;color:var(--muted)}
 .attempts{margin:2px 0 4px;padding-left:18px}.attempts .when{color:var(--muted);font-size:12px}
 .verdict-text{overflow-wrap:anywhere}
