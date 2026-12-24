@@ -1,14 +1,23 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { deriveGraph, type DraftGraphNode } from "./workflow-draft";
-import { STEP, fitViewport, isPanTarget, panBy, zoomAt, type Viewport } from "./graph-viewport";
+import { CONTROLS_RESERVE, STEP, fitContentWidth, fitViewport, isPanTarget, legendWidth, panBy, wheelMode, zoomAt, type Viewport } from "./graph-viewport";
 import type { WfStage } from "../types";
 import { GAP_X, NODE_H, NODE_W, ROW_Y, VERIFY_ROW_Y } from "./workflow-layout";
 
 const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 const LEGEND_H = 28;
+const LEGEND_TEXT = "◆ gate: bloquea el avance si falla";
 
 function gateRetries(stage: WfStage | undefined): number {
   return stage?.maxRetries ?? 2;
+}
+
+/** Room for the sub-label: starts at x=34 and keeps 10 px off the node's right edge. */
+const SUB_W = NODE_W - 34 - 10;
+
+/** Long sub-labels ("Ronin · gate · 2 reintentos") are squeezed into the node with SVG `textLength`. */
+function squeeze(text: string): { textLength?: number; lengthAdjust?: "spacingAndGlyphs" } {
+  return [...text].length * 10.5 * 0.62 > SUB_W ? { textLength: SUB_W, lengthAdjust: "spacingAndGlyphs" } : {};
 }
 
 function nodeLabel(n: DraftGraphNode): string {
@@ -35,7 +44,7 @@ function executorBadge(n: DraftGraphNode): { initial: string; tone: string } {
  * small edit affordances through callbacks, while the default stays read-only.
  * Zoom/pan: everything drawn lives in the single `wf-graph-content` group, positioned with an SVG
  * `transform` (CSP forbids inline styles). Ctrl/⌘+wheel (and trackpad pinch) zooms, plain wheel
- * and background drags pan, and the controls/keys (+ − 0) step, fit and reset the scale.
+ * pans only inside the workflow canvas (elsewhere the page scrolls), background drags pan, and the controls/keys (+ − 0) step, fit and reset the scale.
  */
 export function WorkflowGraph({
   stages,
@@ -56,7 +65,7 @@ export function WorkflowGraph({
   const rowsBottom = hasVerify ? VERIFY_ROW_Y + NODE_H + 16 : ROW_Y + NODE_H + 16;
   const legendY = rowsBottom + 14;
   const height = hasGate ? rowsBottom + LEGEND_H : rowsBottom;
-  const contentW = width + 16;
+  const contentW = fitContentWidth(width, hasGate ? legendWidth(LEGEND_TEXT) : 0);
 
   const frameRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -84,7 +93,7 @@ export function WorkflowGraph({
 
   useIsoLayoutEffect(() => {
     if (!frame || frame.w <= 0 || frame.h <= 0 || touchedRef.current) return;
-    setViewport(fitViewport({ w: contentW, h: height }, frame));
+    setViewport(fitViewport({ w: contentW, h: height }, frame, 24, CONTROLS_RESERVE));
   }, [frame, contentW, height, stages.length]);
 
   useEffect(() => {
@@ -94,12 +103,13 @@ export function WorkflowGraph({
       const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? svg.clientHeight : 1;
       const dx = event.deltaX * unit;
       const dy = event.deltaY * unit;
-      if (event.ctrlKey || event.metaKey) {
+      const mode = wheelMode(event, svg.closest(".ronin-workflow-canvas") !== null);
+      if (mode === "zoom") {
         event.preventDefault();
         const rect = svg.getBoundingClientRect();
         touchedRef.current = true;
         setViewport((v) => zoomAt(v, Math.exp(-dy * 0.01), event.clientX - rect.left, event.clientY - rect.top));
-      } else if (dx !== 0 || dy !== 0) {
+      } else if (mode === "pan" && (dx !== 0 || dy !== 0)) {
         event.preventDefault();
         touchedRef.current = true;
         setViewport((v) => panBy(v, -dx, -dy));
@@ -127,7 +137,7 @@ export function WorkflowGraph({
     const svg = svgRef.current;
     if (!svg) return;
     touchedRef.current = false;
-    setViewport(fitViewport({ w: contentW, h: height }, { w: svg.clientWidth, h: svg.clientHeight }));
+    setViewport(fitViewport({ w: contentW, h: height }, { w: svg.clientWidth, h: svg.clientHeight }, 24, CONTROLS_RESERVE));
   };
 
   const onPointerDown = (event: PointerEvent<SVGSVGElement>) => {
@@ -233,7 +243,7 @@ export function WorkflowGraph({
                   <rect className={`ron-exec-badge ron-exec-badge-${badge.tone}`} width={14} height={14} rx={3} />
                   <text className="ron-exec-badge-letter" x={7} y={10.5} textAnchor="middle">{badge.initial}</text>
                 </g>
-                <text className={`ron-exec-graph-text${n.executor || n.gate ? "" : " ron-exec-graph-text-inherit"}`} x={34} y={49}>
+                <text className={`ron-exec-graph-text${n.executor || n.gate ? "" : " ron-exec-graph-text-inherit"}`} x={34} y={49} {...squeeze(sub)}>
                   {sub}
                 </text>
                 {n.gate && (
@@ -264,7 +274,7 @@ export function WorkflowGraph({
               </g>
             ))}
           {hasGate && (
-            <text className="wf-graph-legend" x={0} y={legendY}>◆ gate: bloquea el avance si falla</text>
+            <text className="wf-graph-legend" x={0} y={legendY}>{LEGEND_TEXT}</text>
           )}
         </g>
       </svg>

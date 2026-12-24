@@ -107,3 +107,15 @@ test("WorkflowGraph singulariza 1 reintento y usa 2 por omisión", () => {
   const def = renderToString(createElement(WorkflowGraph, { stages: [{ key: "g", label: "G", icon: "x", verifyCmd: "x" }], verifyAfter: [] }));
   assert.match(def, /Ronin · gate · 2 reintentos</);
 });
+
+test("T9: el subtítulo largo de un gate se comprime para no salirse del nodo; el corto no", () => {
+  const html = renderToString(createElement(WorkflowGraph, {
+    stages: [
+      { key: "security", label: "Gate de seguridad", icon: "🔒", verifyCmd: "npm audit" },
+      { key: "impl", label: "Implementar", icon: "⌨️", executor: "codex" },
+    ],
+    verifyAfter: [],
+  }));
+  assert.match(html, /<text[^>]*textLength="138"[^>]*lengthAdjust="spacingAndGlyphs"[^>]*>Ronin · gate · 2 reintentos<\/text>/);
+  assert.doesNotMatch(html, /textLength="[^"]*"[^>]*>codex<\/text>/);
+});

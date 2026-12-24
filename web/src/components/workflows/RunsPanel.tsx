@@ -30,42 +30,55 @@ function runDate(ms: number): string {
 
 const EMPTY = "Sin ejecuciones registradas de este workflow en los últimos 6 meses.";
 
+/** Qué muestra el cuerpo del panel: un fallo de la lista se muestra solo, sin el mensaje vacío. */
+export function runsBody(runs: RunSummary[] | null, listError: string | null): "loading" | "error" | "empty" | "list" {
+  if (listError) return "error";
+  if (runs === null) return "loading";
+  return runs.length === 0 ? "empty" : "list";
+}
+
 /** Ejecuciones del workflow (debajo del canvas en vista grafo) con exportación del reporte HTML. `initialRuns` evita el fetch (tests). */
 export function RunsPanel({ workflowId, initialRuns }: { workflowId: string; initialRuns?: RunSummary[] }) {
   const [runs, setRuns] = useState<RunSummary[] | null>(initialRuns ?? null);
-  const [error, setError] = useState<string | null>(null);
+  const [listError, setListError] = useState<string | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
   const [exporting, setExporting] = useState<string | null>(null);
 
   useEffect(() => {
     if (initialRuns) return;
     let alive = true;
     setRuns(null);
-    setError(null);
+    setListError(null);
+    setExportError(null);
     getRuns(workflowId)
       .then((items) => { if (alive) setRuns(items); })
-      .catch((e: unknown) => { if (alive) { setRuns([]); setError(e instanceof Error ? e.message : String(e)); } });
+      .catch((e: unknown) => { if (alive) setListError(e instanceof Error ? e.message : String(e)); });
     return () => { alive = false; };
   }, [workflowId, initialRuns]);
 
   async function exportReport(session: string) {
     setExporting(session);
-    setError(null);
+    setExportError(null);
     try {
       await downloadRunReport(session);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setExportError(e instanceof Error ? e.message : String(e));
     } finally {
       setExporting(null);
     }
   }
 
+  const body = runsBody(runs, listError);
+
   return (
     <section className="wf-runs" aria-label="Ejecuciones">
       <h3 className="wf-runs-title">Ejecuciones</h3>
-      {error && <p className="ron-msg err wf-runs-error" role="alert">{error}</p>}
-      {runs === null ? (
+      {exportError && <p className="ron-msg err wf-runs-error" role="alert">{exportError}</p>}
+      {body === "error" ? (
+        <p className="ron-msg err wf-runs-error" role="alert">{listError}</p>
+      ) : body === "loading" || !runs ? (
         <p className="wf-runs-empty">Cargando ejecuciones…</p>
-      ) : runs.length === 0 ? (
+      ) : body === "empty" ? (
         <p className="wf-runs-empty">{EMPTY}</p>
       ) : (
         <ul className="wf-runs-list">
@@ -75,7 +88,7 @@ export function RunsPanel({ workflowId, initialRuns }: { workflowId: string; ini
               <span className="wf-runs-name" title={run.session}>{run.ticket ?? run.session}</span>
               <span className="wf-runs-duration">{runDuration(run)}</span>
               <span className={`wf-run-pill wf-run-${run.outcome}`}>{runVerdict(run)}</span>
-              <button type="button" className="n-btn wf-runs-export" disabled={exporting === run.session} onClick={() => void exportReport(run.session)}>
+              <button type="button" className="n-btn n-btn-secondary wf-runs-export" disabled={exporting === run.session} onClick={() => void exportReport(run.session)}>
                 {exporting === run.session ? "Exportando…" : "Exportar reporte"}
               </button>
             </li>

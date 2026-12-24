@@ -788,6 +788,9 @@ export function attachmentFilename(header: string | null): string | null {
 }
 
 /** Descarga el reporte HTML de una ejecución: fetch → Blob → `<a download>` (Electron muestra su diálogo de guardar). */
+/** Electron's save dialog reads the blob after `click()` returns: keep the URL alive a while. */
+export const REPORT_URL_REVOKE_MS = 5000;
+
 export async function downloadRunReport(session: string): Promise<void> {
   const response = await fetch(`/api/runs/${encodeURIComponent(session)}/report`);
   if (!response.ok) {
@@ -805,7 +808,7 @@ export async function downloadRunReport(session: string): Promise<void> {
     link.click();
   } finally {
     link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 0);
+    setTimeout(() => URL.revokeObjectURL(url), REPORT_URL_REVOKE_MS);
   }
 }
 

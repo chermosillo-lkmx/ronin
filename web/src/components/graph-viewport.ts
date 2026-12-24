@@ -19,11 +19,38 @@ export function panBy(v: Viewport, dx: number, dy: number): Viewport {
   return { scale: v.scale, tx: v.tx + dx, ty: v.ty + dy };
 }
 
-/** Shrinks (never enlarges) the content to fit inside the frame with `pad` on each side, centered. */
-export function fitViewport(content: { w: number; h: number }, frame: { w: number; h: number }, pad = 24): Viewport {
-  const fit = Math.min((frame.w - pad * 2) / content.w, (frame.h - pad * 2) / content.h);
+/** Top band the fit keeps free for the `.wf-zoom-controls` toolbar (10 px offset + ~34 px tall). */
+export const CONTROLS_RESERVE = 48;
+
+/**
+ * Shrinks (never enlarges) the content to fit inside the frame with `pad` on each side and `top`
+ * reserved above (the zoom controls), centered in the remaining area.
+ */
+export function fitViewport(content: { w: number; h: number }, frame: { w: number; h: number }, pad = 24, top = pad): Viewport {
+  const availH = frame.h - top - pad;
+  const fit = Math.min((frame.w - pad * 2) / content.w, availH / content.h);
   const scale = clampScale(Math.min(1, fit));
-  return { scale, tx: (frame.w - content.w * scale) / 2, ty: (frame.h - content.h * scale) / 2 };
+  return { scale, tx: (frame.w - content.w * scale) / 2, ty: top + Math.max(0, (availH - content.h * scale) / 2) };
+}
+
+/** Width estimate of an 11 px monospace legend line (≈0.62 em per glyph, rounded up). */
+export function legendWidth(text: string): number {
+  return Math.ceil([...text].length * 11 * 0.62);
+}
+
+/** Content width used to fit: the wider of the node row and the legend, plus a 16 px margin. */
+export function fitContentWidth(rowWidth: number, legend: number): number {
+  return Math.max(rowWidth, legend) + 16;
+}
+
+/**
+ * What a wheel event over the graph does. Ctrl/⌘ (and trackpad pinch) always zooms; the plain
+ * wheel pans only inside the full-height workflow canvas, elsewhere (graph inside a scrolling
+ * page) it is left alone so the page scrolls.
+ */
+export function wheelMode(event: { ctrlKey: boolean; metaKey: boolean }, inCanvas: boolean): "zoom" | "pan" | "scroll" {
+  if (event.ctrlKey || event.metaKey) return "zoom";
+  return inCanvas ? "pan" : "scroll";
 }
 
 /** Dragging pans only from the background: nodes and "+" buttons keep their clicks. */

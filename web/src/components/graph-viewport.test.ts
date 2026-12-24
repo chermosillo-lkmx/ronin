@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { MAX_SCALE, MIN_SCALE, STEP, clampScale, fitViewport, isPanTarget, panBy, zoomAt } from "./graph-viewport.js";
+import { CONTROLS_RESERVE, MAX_SCALE, MIN_SCALE, STEP, clampScale, fitContentWidth, fitViewport, isPanTarget, legendWidth, panBy, wheelMode, zoomAt } from "./graph-viewport.js";
 
 test("constantes de zoom", () => {
   assert.equal(MIN_SCALE, 0.25);
@@ -39,4 +39,29 @@ test("fitViewport no amplía contenido pequeño", () => {
 test("isPanTarget excluye nodos e inserciones", () => {
   assert.equal(isPanTarget({ closest: (sel: string) => (sel.includes(".wf-graph-node") ? {} : null) }), false);
   assert.equal(isPanTarget({ closest: () => null }), true);
+});
+
+test("fitViewport reserva arriba el alto de los controles de zoom", () => {
+  const frame = { w: 1000, h: 400 };
+  const v = fitViewport({ w: 300, h: 100 }, frame, 24, CONTROLS_RESERVE);
+  assert.ok(CONTROLS_RESERVE >= 44, "los controles miden ~34 px más 10 px de margen");
+  assert.ok(v.ty >= CONTROLS_RESERVE, "el contenido no empieza bajo los controles");
+  const tall = fitViewport({ w: 300, h: 1000 }, frame, 24, CONTROLS_RESERVE);
+  assert.ok(Math.abs(tall.ty - CONTROLS_RESERVE) < 1e-9);
+  assert.ok(Math.abs(tall.scale - (400 - CONTROLS_RESERVE - 24) / 1000) < 1e-9);
+});
+
+test("fitContentWidth toma la leyenda si es más ancha que la fila", () => {
+  const legend = legendWidth("◆ gate: bloquea el avance si falla");
+  assert.ok(legend > 182, "la leyenda es más ancha que un solo nodo");
+  assert.equal(fitContentWidth(182, legend), legend + 16);
+  assert.equal(fitContentWidth(2000, legend), 2016);
+  assert.equal(fitContentWidth(182, 0), 198);
+});
+
+test("wheelMode: Ctrl/⌘ hace zoom; la rueda sola sólo mueve dentro del lienzo de flujos", () => {
+  assert.equal(wheelMode({ ctrlKey: true, metaKey: false }, false), "zoom");
+  assert.equal(wheelMode({ ctrlKey: false, metaKey: true }, true), "zoom");
+  assert.equal(wheelMode({ ctrlKey: false, metaKey: false }, true), "pan");
+  assert.equal(wheelMode({ ctrlKey: false, metaKey: false }, false), "scroll");
 });

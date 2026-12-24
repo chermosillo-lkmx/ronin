@@ -403,6 +403,40 @@
 :root[data-ronin-theme="eva"] .wf-zoom-controls button:hover, :root[data-ronin-theme="eva"] .wf-zoom-controls button:focus-visible { color: var(--eu-accent-ink); background: var(--eu-accent); }
 :root[data-ronin-theme="eva"] .wf-zoom-readout { color: var(--eu-ink); font-family: var(--eva-mono); }
 :root[data-ronin-theme="eva"] .wf-graph:focus-visible { outline-color: var(--eu-accent); }
+/* Gates de Ronin: placa con borde amarillo de peligro y sello menta (letra en tinta: 12:1) */
+:root[data-ronin-theme="eva"] .wf-graph-node-gate > rect { stroke: var(--eu-yellow); stroke-width: 2.5; filter: drop-shadow(0 0 6px rgba(255, 210, 63, 0.35)); }
+:root[data-ronin-theme="eva"] .wf-graph-node-gate .ron-exec-graph-title { fill: var(--eu-yellow); }
+:root[data-ronin-theme="eva"] .ron-exec-badge-ronin { background: var(--eu-mint); color: var(--eu-bg); fill: var(--eu-mint); }
+:root[data-ronin-theme="eva"] .wf-graph-node .ron-exec-badge-ronin + .ron-exec-badge-letter { fill: var(--eu-bg); font-family: var(--eva-mono); }
+:root[data-ronin-theme="eva"] .wf-graph-node .ron-exec-graph-text { font-family: var(--eva-mono); }
+:root[data-ronin-theme="eva"] .wf-graph-legend { fill: var(--eu-yellow); font-family: var(--eva-mono); letter-spacing: 0.06em; text-transform: uppercase; }
+:root[data-ronin-theme="eva"] .wf-graph-edge, :root[data-ronin-theme="eva"] .wf-graph-arrowhead { stroke: var(--eu-border); }
+:root[data-ronin-theme="eva"] .wf-graph-arrowhead { fill: var(--eu-accent); stroke: none; }
+:root[data-ronin-theme="eva"] .wf-graph-add circle { fill: var(--eu-bg); stroke: var(--eu-accent); }
+:root[data-ronin-theme="eva"] .wf-graph-add text { fill: var(--eu-accent); }
+
+/* Ejecuciones: registro de operaciones con lecturas mono y veredictos en placa */
+:root[data-ronin-theme="eva"] .wf-runs { border-top: 2px solid var(--eu-accent); background: var(--eu-surface); }
+:root[data-ronin-theme="eva"] .wf-runs .wf-runs-title { color: var(--eu-accent); font-family: var(--eva-telop); font-size: 13px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; text-shadow: var(--eu-text-glow); }
+:root[data-ronin-theme="eva"] .wf-runs-item { border-bottom-color: var(--eu-border-soft); }
+:root[data-ronin-theme="eva"] .wf-runs-item:hover { background: var(--eu-surface-2); }
+:root[data-ronin-theme="eva"] :is(.wf-runs-date, .wf-runs-duration, .wf-runs-empty) { color: var(--eu-muted); font-family: var(--eva-mono); }
+:root[data-ronin-theme="eva"] .wf-runs-name { color: var(--eu-ink); font-family: var(--eva-mono); }
+:root[data-ronin-theme="eva"] .wf-run-pill { border-width: 1.5px; border-radius: 0; font-family: var(--eva-telop); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
+:root[data-ronin-theme="eva"] .wf-run-delivered { color: var(--eu-mint); background: color-mix(in srgb, var(--eu-mint) 10%, var(--eu-bg)); }
+:root[data-ronin-theme="eva"] .wf-run-delivered-intervention { color: var(--eu-yellow); background: color-mix(in srgb, var(--eu-yellow) 10%, var(--eu-bg)); }
+:root[data-ronin-theme="eva"] .wf-run-blocked {
+  border-color: var(--eu-alert);
+  color: #fff;
+  background: var(--eu-alert);
+  box-shadow: var(--eu-alert-glow);
+  animation: eva-blink calc(var(--eu-beat) * 2) steps(1, end) infinite;
+}
+:root[data-ronin-theme="eva"] .wf-run-running { color: var(--eu-blue); }
+:root[data-ronin-theme="eva"] :is(.wf-run-done-no-pr, .wf-run-closed-unfinished) { color: var(--eu-muted); }
+@media (prefers-reduced-motion: reduce) {
+  :root[data-ronin-theme="eva"] .wf-run-blocked { animation: none; }
+}
 
 /* Editores de texto con fondo fijo */
 :root[data-ronin-theme="eva"] :is(.ronin-skill-editor textarea, .ron-skill-raw, .ron-skill-diff) { background: var(--eu-bg); border-color: var(--eu-border-soft); }

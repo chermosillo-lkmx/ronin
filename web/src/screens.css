@@ -189,18 +189,20 @@
 
 /* ── Ejecuciones del workflow (debajo del canvas en vista grafo) ─ */
 .wf-runs { flex: 0 0 auto; max-height: 34%; overflow: auto; padding: 10px 17px; border-top: 1px solid var(--color-divider); background: var(--color-surface); }
-.wf-runs-title { margin: 0 0 8px; color: var(--color-neutral-300); font: 600 12px var(--font-body); letter-spacing: 0.02em; }
+.wf-runs .wf-runs-title { margin: 0 0 8px; color: var(--color-neutral-300); font: 600 12px var(--font-body); letter-spacing: 0.02em; }
 .wf-runs-empty { margin: 0; color: var(--color-neutral-500); font-size: 12px; }
 .wf-runs-error { margin: 0 0 8px; }
 .wf-runs-list { margin: 0; padding: 0; list-style: none; }
-.wf-runs-item { display: grid; grid-template-columns: 150px minmax(0, 1fr) 80px auto auto; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--color-divider); font-size: 12px; }
+.wf-runs-item { display: grid; grid-template-columns: 172px minmax(0, 1fr) 96px auto auto; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--color-divider); font-size: 12px; }
 .wf-runs-item:last-child { border-bottom: 0; }
-.wf-runs-date, .wf-runs-duration { color: var(--color-neutral-400); font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
+.wf-runs-item:hover { background: color-mix(in srgb, var(--color-neutral-800) 40%, transparent); }
+.wf-runs .wf-runs-export { justify-self: end; padding: 3px 10px; font-size: 12px; }
+.wf-runs-date, .wf-runs-duration { white-space: nowrap; color: var(--color-neutral-400); font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
 .wf-runs-name { overflow: hidden; color: var(--color-text); text-overflow: ellipsis; white-space: nowrap; }
 .wf-run-pill { justify-self: start; padding: 2px 8px; border: 1px solid currentColor; border-radius: 999px; font-size: 11px; white-space: nowrap; }
-.wf-run-delivered { color: var(--status-ok); }
-.wf-run-delivered-intervention { color: var(--status-warn); }
-.wf-run-blocked { color: var(--status-fail); }
+.wf-run-delivered { color: var(--status-ok); background: color-mix(in srgb, var(--status-ok) 10%, transparent); }
+.wf-run-delivered-intervention { color: var(--status-warn); background: color-mix(in srgb, var(--status-warn) 10%, transparent); }
+.wf-run-blocked { color: var(--status-fail); background: color-mix(in srgb, var(--status-fail) 12%, transparent); font-weight: 600; }
 .wf-run-done-no-pr { color: var(--color-neutral-300); }
 .wf-run-running { color: var(--status-run); }
 .wf-run-closed-unfinished { color: var(--color-neutral-500); }

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createElement } from "react";
 import { renderToString } from "react-dom/server";
-import { RunsPanel, runVerdict } from "./RunsPanel.js";
+import { RunsPanel, runVerdict, runsBody } from "./RunsPanel.js";
 import type { RunSummary } from "../../types.js";
 
 const T0 = Date.UTC(2026, 10, 20, 15);
@@ -48,4 +48,31 @@ test("attachmentFilename lee el nombre del header o devuelve null", async () => 
   assert.equal(attachmentFilename('attachment; filename="reporte-cowork-x-2026-12-16.html"'), "reporte-cowork-x-2026-12-16.html");
   assert.equal(attachmentFilename("attachment"), null);
   assert.equal(attachmentFilename(null), null);
+});
+
+test("runsBody: un error de la lista no muestra también el mensaje vacío", () => {
+  assert.equal(runsBody(null, null), "loading");
+  assert.equal(runsBody(null, "boom"), "error");
+  assert.equal(runsBody([], "boom"), "error");
+  assert.equal(runsBody([], null), "empty");
+  assert.equal(runsBody(runs, null), "list");
+});
+
+test("downloadRunReport libera la URL del blob 5 s después, no de inmediato", async (t) => {
+  const { downloadRunReport, REPORT_URL_REVOKE_MS } = await import("../../api.js");
+  assert.equal(REPORT_URL_REVOKE_MS, 5000);
+  const revoked: string[] = [];
+  const g = globalThis as unknown as Record<string, unknown>;
+  const saved = { fetch: g.fetch, document: g.document, create: URL.createObjectURL, revoke: URL.revokeObjectURL };
+  t.after(() => { g.fetch = saved.fetch; g.document = saved.document; URL.createObjectURL = saved.create; URL.revokeObjectURL = saved.revoke; });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  g.fetch = async () => new Response("<html></html>", { headers: { "content-disposition": 'attachment; filename="r.html"' } });
+  g.document = { createElement: () => ({ click() {}, remove() {} }), body: { appendChild() {} } };
+  URL.createObjectURL = () => "blob:x";
+  URL.revokeObjectURL = (u: string) => { revoked.push(u); };
+  await downloadRunReport("s");
+  t.mock.timers.tick(4999);
+  assert.deepEqual(revoked, []);
+  t.mock.timers.tick(1);
+  assert.deepEqual(revoked, ["blob:x"]);
 });
