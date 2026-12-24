@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { cancelGate, getGates, passGate, rejectSkip } from "../api";
 import { confirmText, formatElapsed, laneLabel, slotSummary, type ConfirmGate, type GateAction } from "../components/gates/model";
+import { useDialogFocus } from "../components/dialog-focus";
 import type { GateSkipView, GatesSnapshot } from "../types";
 
 interface GateConfirmation {
@@ -206,8 +207,9 @@ function Slot({ lane, summary, used, max }: { lane: "heavy" | "light"; summary: 
 
 function GateDialog({ confirmation, busy, onCancel, onConfirm }: { confirmation: GateConfirmation; busy: boolean; onCancel: () => void; onConfirm: () => void }) {
   const action = confirmation.action === "cancel" ? "Cancelar" : "Pasar";
+  const focus = useDialogFocus<HTMLElement>(() => { if (!busy) onCancel(); });
   return <div className="ron-cfg-backdrop" role="presentation">
-    <section className="ron-cfg-dialog ron-gates-dialog" role="dialog" aria-modal="true" aria-labelledby="ron-gates-dialog-title">
+    <section ref={focus.ref} onKeyDown={focus.onKeyDown} className="ron-cfg-dialog ron-gates-dialog" role="dialog" aria-modal="true" aria-labelledby="ron-gates-dialog-title">
       <header><div><h2 id="ron-gates-dialog-title">{`${action} gate`}</h2><p>{confirmText(confirmation.action, confirmation.gate)}</p></div></header>
       <footer>
         <button className="n-btn n-btn-secondary" onClick={onCancel} disabled={busy} autoFocus>Volver</button>
@@ -227,8 +229,9 @@ export function SkipRejectDialog({ skip, reason, busy, onReason, onCancel, onCon
   onConfirm: () => void;
 }) {
   const ready = reason.trim().length > 0;
+  const focus = useDialogFocus<HTMLElement>(() => { if (!busy) onCancel(); });
   return <div className="ron-cfg-backdrop" role="presentation">
-    <section className="ron-cfg-dialog ron-gates-dialog" role="dialog" aria-modal="true" aria-labelledby="ron-gates-skip-title">
+    <section ref={focus.ref} onKeyDown={focus.onKeyDown} className="ron-cfg-dialog ron-gates-dialog" role="dialog" aria-modal="true" aria-labelledby="ron-gates-skip-title">
       <header><div>
         <h2 id="ron-gates-skip-title">Rechazar skip</h2>
         <p>{`${skip.session} declaró: «${skip.reason}». Se reabre sólo «Definir API» y el worker recibe el motivo.`}</p>

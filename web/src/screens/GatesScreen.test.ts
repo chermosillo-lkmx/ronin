@@ -59,3 +59,10 @@ test("el diálogo de rechazo exige un motivo", () => {
   assert.doesNotMatch(filled, /<button[^>]*disabled=""[^>]*>Rechazar skip<\/button>/);
   assert.match(filled, /solo cambia la lógica interna del cálculo/);
 });
+
+test("los diálogos de gates usan el manejo de foco compartido (Escape, Tab atrapado, foco de vuelta)", () => {
+  const source = readFileSync(new URL("./GatesScreen.tsx", import.meta.url), "utf8");
+  const dialogs = source.match(/<section ref=\{focus\.ref\} onKeyDown=\{focus\.onKeyDown\}[^>]*role="dialog" aria-modal="true"/g) ?? [];
+  assert.equal(dialogs.length, 2);
+  assert.equal((source.match(/useDialogFocus<HTMLElement>\(\(\) => \{ if \(!busy\) onCancel\(\); \}\)/g) ?? []).length, 2);
+});
